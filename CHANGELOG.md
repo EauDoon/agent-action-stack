@@ -6,6 +6,13 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-11-30
+
+### Added
+
+- Transfer a working case together with its reconciliation evidence using an independently retained final checkpoint. Build, verify and restore the archive offline, including earlier choices referenced only by an alternate branch.
+- A successful restore publishes a fresh case store and a receipt-indexed directory containing both the original packets and the checkpoints needed to inspect them.
+
 ## [2.3.0] - 2026-11-30
 
 ### Added
@@ -435,7 +442,8 @@ Requires Node.js 20+ and Python 3.11+.
 - A refund policy fixture with passing and failing responses, and a
   bootstrap script that clones the three public components into `deps/`.
 
-[Unreleased]: https://github.com/EauDoon/agent-action-stack/compare/v2.3.0...HEAD
+[Unreleased]: https://github.com/EauDoon/agent-action-stack/compare/v2.4.0...HEAD
+[2.4.0]: https://github.com/EauDoon/agent-action-stack/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/EauDoon/agent-action-stack/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/EauDoon/agent-action-stack/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/EauDoon/agent-action-stack/compare/v2.0.0...v2.1.0
