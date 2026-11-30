@@ -142,3 +142,24 @@ test("journal and backup symlinks cannot redirect reads or writes", async t => {
   assert.throws(() => runDesk(["restore", "alpha", "--file", alias], elsewhere), /symbolic links/);
   assert.deepEqual(readdirSync(elsewhere), []);
 });
+
+test("diagnose distinguishes structural integrity, unexpected entries and an independently retained later tip", t => {
+  const { root, cli } = setup(t);
+  cli(...intake);
+  cli(...change("finding", 1, "--text", "Observed both receipts"));
+  const anchor = join(root, "detached.json");
+  writeFileSync(anchor, JSON.stringify(cli("checkpoint", "alpha")));
+  const dir = join(root, "operator-desk", "alpha");
+  writeFileSync(join(dir, "unrelated.txt"), "unrelated");
+  const unexpected = cli("diagnose", "alpha", "--anchor", anchor);
+  assert.equal(unexpected.healthy, false);
+  assert.deepEqual(unexpected.issue, { code: "unexpected-entry", revision: null });
+  assert.equal(unexpected.prefix.rev, 2);
+  assert.equal(unexpected.checkpoint_relation, "exact");
+  rmSync(join(dir, "unrelated.txt"));
+  rmSync(join(dir, "002.json"));
+  const shorter = cli("diagnose", "alpha", "--anchor", anchor);
+  assert.equal(shorter.healthy, true);
+  assert.equal(shorter.prefix.rev, 1);
+  assert.equal(shorter.checkpoint_relation, "shorter");
+});

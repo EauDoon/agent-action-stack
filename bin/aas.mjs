@@ -2825,7 +2825,10 @@ export async function main(argv = process.argv.slice(2), options = {}) {
       if (args.length === 1 && ["help", "--help", "-h"].includes(args[0])) {
         process.stdout.write(deskHelp() + "\n");
       } else {
-        process.stdout.write(JSON.stringify(runDesk(args, outputRoot)) + "\n");
+        const result = runDesk(args, outputRoot);
+        process.stdout.write(JSON.stringify(result) + "\n");
+        process.exitCode = result.eligible === false ? 1 : 0;
+        return;
       }
       process.exitCode = 0;
     } catch (error) {

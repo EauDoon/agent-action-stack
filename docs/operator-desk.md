@@ -51,3 +51,37 @@ Use a UTF-8 backup file. The example uses a shell that writes UTF-8 redirection.
 Existing `.out/runs` directories and portable replay bundles keep their formats. Open a new case for an existing run using its ID. The first desk write creates `operator-desk/` under the chosen root. Back up the source run separately to preserve its original artifacts. Restoring only the journal preserves the decision history; `drift` reports missing until the bound run is present. A matching digest describes the exported JSON content, including its field order, and does not perform receipt verification. Use the existing `aas verify` workflow for receipts.
 
 Use a local filesystem that supports hard links and atomic directory renames. Each case supports 256 events; a full case can still be read and backed up. Keep that limit in mind on long reviews. An interrupted process can leave hidden staging entries. Fresh processes ignore these entries and read published revisions only. The desk rejects symbolic links in the chosen store path. A trusted operator should control that directory and its parents during use.
+
+### Checkpoint-based recovery in 2.1
+
+After reviewing a case, create a small checkpoint and retain it in a separately controlled location. It records the case ID, revision and SHA-256 head. Restrict access to that copy. Anyone able to replace both the journal and the checkpoint can supply a new matching history.
+
+```sh
+node bin/aas.mjs desk checkpoint invoice-17 > trusted-invoice-17.json
+node bin/aas.mjs desk backup invoice-17 > invoice-17.backup.json
+node bin/aas.mjs desk check-backup invoice-17 --file invoice-17.backup.json --anchor trusted-invoice-17.json
+node bin/aas.mjs desk restore invoice-17 --file invoice-17.backup.json --anchor trusted-invoice-17.json --root recovered
+```
+
+Both backup operations validate the complete candidate history. The comparison prints JSON and exits zero when eligible. An ineligible comparison exits one. A malformed input fails before a relationship can be reported. Anchored restore repeats the checks on the bytes it will install and requires an unused destination case ID.
+
+| Reported relationship | Meaning | Restore decision |
+| --- | --- | --- |
+| `exact` | The validated case ends at the retained revision and hash. | Accepted. |
+| `extension` | The retained hash occurs at its recorded revision, followed by further valid events. | Requires explicit `--allow-extension` for both comparison and restore. The later events have only internal consistency checks. |
+| `shorter` | The candidate ends before the retained revision. The shorter history's ancestry is unknown. | Refused. |
+| `divergent` | The candidate reaches the retained revision with a different hash. | Refused. |
+
+A 2.0 backup remains readable. Using `restore` without an anchor continues to check its internal consistency. If a known checkpoint is unavailable, provenance and completeness remain a matter for operator review.
+
+### Recover the confirmed portion of a damaged journal
+
+```sh
+node bin/aas.mjs desk diagnose invoice-17 --root damaged --anchor trusted-invoice-17.json
+node bin/aas.mjs desk salvage invoice-17 --root damaged --anchor trusted-invoice-17.json --into recovered
+node bin/aas.mjs desk audit invoice-17 --root recovered
+```
+
+Diagnosis reads and validates consecutive events up to the first gap, invalid event or journal limit. It prints the last verified prefix, the issue and its revision when applicable. A diagnostic completes successfully even when it reports damage; inspect `healthy` and `checkpoint_relation`. Deleting a complete suffix can leave a structurally healthy shorter journal, so a separately retained checkpoint matters. A checkpoint generated from the damaged store during diagnosis only describes what is currently readable.
+
+Salvage copies exactly the prefix identified by the operator's checkpoint into an unused destination case under a disjoint output root. Neither output root may contain the other. Damage before the checkpoint prevents recovery at that revision. A later broken or unconfirmed suffix stays at the source. If a trustworthy earlier checkpoint exists, choose it explicitly to recover that earlier state. Copy the bound evidence separately and inspect `drift` in the recovered store. Concurrent operators should use `show` there to confirm the recovered state and revision before recording further decisions.

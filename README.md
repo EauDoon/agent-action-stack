@@ -43,6 +43,8 @@ node bin/aas.mjs desk queue --owner anne
 node bin/aas.mjs desk show refund-17
 ```
 
+Use `desk checkpoint` to retain a case revision and hash independently. You can compare backups against it before restoring, or salvage that exact prefix from a damaged store.
+
 For the complete decision journey, evidence drift checks, migration, trust limits and recovery commands, see the [operator desk guide](docs/operator-desk.md).
 
 ## Libraries used
