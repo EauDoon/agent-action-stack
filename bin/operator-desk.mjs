@@ -5,10 +5,16 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { exportRunBundle, isValidRunId, readBoundedCaseJson, UsageError } from "./aas.mjs";
 import { advanceVerified, digest, identifier, makeEvent, MAX_EVENTS, portableId, PRIORITIES, replay, STATES } from "./desk-journal.mjs";
 
+import { compareHistories, makeChoice, verifyChoice } from "./desk-reconciliation.mjs";
+
 const backupSchema = "agent-action-stack.operator-history/v1";
 const checkpointSchema = "agent-action-stack.operator-checkpoint/v1";
 const pendingFile = /^\.pending-[a-f0-9-]{36}$/;
+const forkInputs = ["left", "right", "anchor"];
+const choiceInputs = ["file", "anchor", "receipt"];
 const fields = {
+  reconcile: forkInputs, choose: [...forkInputs, "expect", "keep", "actor", "reason", "out"],
+  "inspect-choice": choiceInputs, "recover-choice": choiceInputs,
   intake: ["actor", "title", "priority?", "run?"], queue: ["owner?", "state?", "priority?", "after?", "limit?"],
   show: [], audit: [], backup: [], drift: [], restore: ["file", "anchor?", "allow-extension?"],
   checkpoint: [], diagnose: ["anchor?"], "check-backup": ["file", "anchor", "allow-extension?"], salvage: ["anchor", "into"],
@@ -100,19 +106,28 @@ function publishNew(store, id, events) {
   } finally { rmSync(staging, { recursive: true, force: true }); }
 }
 
-function append(store, id, event) {
-  const dir = join(store, id);
-  const temp = join(dir, ".pending-" + randomUUID());
-  writeEvent(temp, event);
+function publishExclusive(target, value, conflictMessage) {
+  const dir = dirname(target);
+  const pending = join(dir, ".pending-" + randomUUID());
+  // Only clean up files we created. A failed write or link leaves the
+  // published target untouched, including concurrent writes to that target.
+  const fd = openSync(pending, "wx", 0o600);
   try {
-    // Publish a fully flushed file only if the revision is still vacant.
-    try { linkSync(temp, join(dir, eventFile(event.rev))); }
+    try {
+      writeFileSync(fd, JSON.stringify(value) + "\n", "utf8");
+      fsyncSync(fd);
+    } finally { closeSync(fd); }
+    try { linkSync(pending, target); }
     catch (error) {
-      if (error.code === "EEXIST") throw new Error("Stale revision. Read the case and retry.");
+      if (error.code === "EEXIST") throw new Error(conflictMessage);
       throw error;
     }
     syncDirectory(dir);
-  } finally { unlinkSync(temp); }
+  } finally { unlinkSync(pending); }
+}
+
+function append(store, id, event) {
+  publishExclusive(join(store, id, eventFile(event.rev)), event, "Stale revision. Read the case and retry.");
 }
 
 function binding(root, run) {
@@ -258,9 +273,35 @@ function salvage(store, id, opts) {
   return state;
 }
 
+function forkCommand(verb, id, opts, root) {
+  const anchor = readCheckpoint(opts.anchor, id);
+  const left = loadBackup(id, opts.left), right = loadBackup(id, opts.right);
+  if (verb === "reconcile") return compareHistories(anchor, left, right);
+  const { packet, summary } = makeChoice(anchor, left, right, opts);
+  const target = resolve(opts.out);
+  if (containsPath(join(root, "operator-desk"), target) || containsPath(join(root, "runs"), target)) {
+    throw new Error("Store the decision packet outside the desk journal and saved evidence directories.");
+  }
+  directory(dirname(target));
+  publishExclusive(target, packet, "Decision packet already exists.");
+  return summary;
+}
+
+function choiceCommand(verb, store, id, opts) {
+  const anchor = readCheckpoint(opts.anchor, id);
+  // Each of two input backups is capped at one MiB during creation.
+  const packet = readDocument(opts.file, 2 * 1024 * 1024 + 8192);
+  const { selected, summary } = verifyChoice(packet, anchor, opts.receipt);
+  if (verb === "inspect-choice") return summary;
+  publishNew(store, id, selected.events);
+  return selected.state;
+}
+
 export function runDesk(args, outputRoot) {
   const root = resolve(outputRoot), store = join(root, "operator-desk");
   const { verb, id, opts } = parse(args);
+  if (verb === "reconcile" || verb === "choose") return forkCommand(verb, id, opts, root);
+  if (verb === "inspect-choice" || verb === "recover-choice") return choiceCommand(verb, store, id, opts);
   if (verb === "queue") return queue(store, opts);
   if (verb === "restore" || verb === "check-backup") return checkOrRestore(verb, store, id, opts);
   if (verb === "salvage") return salvage(store, id, opts);
@@ -309,6 +350,9 @@ export function deskHelp() {
     "check-backup ID --file BACKUP --anchor CHECKPOINT [--allow-extension]",
     "restore ID --file BACKUP [--anchor CHECKPOINT [--allow-extension]]",
     "salvage ID --anchor CHECKPOINT --into NEW_OUTPUT_ROOT",
+    "reconcile ID --left BACKUP --right BACKUP --anchor CHECKPOINT",
+    "choose ID --left BACKUP --right BACKUP --anchor CHECKPOINT --expect PLAN --keep HEAD --actor NAME --reason TEXT --out NEW_FILE",
+    "inspect-choice | recover-choice ID --file PACKET --anchor CHECKPOINT --receipt HASH",
     "All changes below require ID, --actor NAME and --rev CURRENT.",
     "assign --to NAME                        finding | request --text TEXT",
     "answer --request REQUEST_REV --text TEXT",

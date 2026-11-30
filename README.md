@@ -45,6 +45,8 @@ node bin/aas.mjs desk show refund-17
 
 Use `desk checkpoint` to retain a case revision and hash independently. You can compare backups against it before restoring, or salvage that exact prefix from a damaged store.
 
+When two operators continued reviewing separate copies of the same case, use `desk reconcile` to compare the branches. A decision packet preserves both journals, the selected branch head and the operator’s rationale.
+
 For the complete decision journey, evidence drift checks, migration, trust limits and recovery commands, see the [operator desk guide](docs/operator-desk.md).
 
 ## Libraries used
