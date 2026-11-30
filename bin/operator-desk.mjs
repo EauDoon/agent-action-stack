@@ -5,6 +5,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { CHILD_JSON_LIMIT, exportRunBundle, isValidRunId, readBoundedCaseJson, UsageError } from "./aas.mjs";
 import { advanceVerified, digest, hasChoiceAttestation, identifier, makeEvent, MAX_EVENTS, portableId, PRIORITIES, replay, STATES } from "./desk-journal.mjs";
 
+import { collectEvidence, HANDOFF_BYTES, HANDOFF_SCHEMA, makeArchive, PACKET_BYTES, requireExactTip } from "./desk-handoff.mjs";
 import { choiceProvenance, compareHistories, makeChoice, traceChoice, verifyChoice } from "./desk-reconciliation.mjs";
 
 function backupSchema(events) {
@@ -15,6 +16,8 @@ const pendingFile = /^\.pending-[a-f0-9-]{36}$/;
 const forkInputs = ["left", "right", "anchor"];
 const choiceInputs = ["file", "anchor", "receipt"];
 const fields = {
+  "pack-handoff": ["checkpoint", "evidence?", "out"],
+  "check-handoff": ["file", "checkpoint"], "restore-handoff": ["file", "checkpoint", "into"],
   reconcile: forkInputs, choose: [...forkInputs, "expect", "keep", "actor", "reason", "out"],
   "inspect-choice": choiceInputs, "recover-choice": choiceInputs, "trace-choice": choiceInputs,
   "attest-choice": [...choiceInputs, "expect-head", "actor"],
@@ -198,13 +201,20 @@ function readCheckpoint(file, id) {
   return doc;
 }
 
-function loadBackup(id, file) {
-  const doc = readDocument(file);
+function validateBackup(id, doc) {
   if (!doc || Object.keys(doc).sort().join(",") !== "events,head,id,rev,schema" ||
     doc.schema !== backupSchema(doc.events) || doc.id !== id) throw new Error("Invalid backup envelope or identity.");
   const state = replay(id, doc.events);
   if (doc.rev !== state.rev || doc.head !== state.head) throw new Error("Backup head differs from its history.");
   return { events: doc.events, state };
+}
+
+function loadBackup(id, file) {
+  return validateBackup(id, readDocument(file));
+}
+
+function historyBackup(state, events) {
+  return { schema: backupSchema(events), id: state.id, rev: state.rev, head: state.head, events };
 }
 
 function comparePrefix(anchor, events) {
@@ -293,7 +303,7 @@ function forkCommand(verb, id, opts, root) {
 function choiceCommand(verb, store, id, opts) {
   const anchor = readCheckpoint(opts.anchor, id);
   // Each of two input backups is capped at one MiB during creation.
-  const packet = readDocument(opts.file, 2 * 1024 * 1024 + 8192);
+  const packet = readDocument(opts.file, PACKET_BYTES);
   const choice = verifyChoice(packet, anchor, opts.receipt);
   const { selected, summary } = choice;
   if (verb === "trace-choice" || verb === "attest-choice") {
@@ -311,9 +321,70 @@ function choiceCommand(verb, store, id, opts) {
   return selected.state;
 }
 
+function requireOutsideManagedStore(root, target) {
+  const directories = ["operator-desk", "runs", "handoff-evidence"];
+  if (directories.some(name => containsPath(join(root, name), target))) {
+    throw new Error("Choose an output outside the managed journal and evidence directories.");
+  }
+}
+
+function restoreHandoff(target, archive) {
+  const destination = resolve(target), parent = dirname(destination);
+  directory(parent);
+  if (lstatSync(destination, { throwIfNoEntry: false })) throw new Error("Handoff destination must be a new output root.");
+  const stage = mkdtempSync(join(parent, ".handoff-"));
+  try {
+    publishNew(join(stage, "operator-desk"), archive.id, archive.history.events);
+    const evidence = join(stage, "handoff-evidence");
+    mkdirSync(evidence, { mode: 0o700 });
+    for (const [receipt, packet] of Object.entries(archive.packets)) {
+      writeEvent(join(evidence, receipt + ".json"), packet);
+      writeEvent(join(evidence, receipt + ".checkpoint.json"),
+        { schema: checkpointSchema, id: archive.id, rev: packet.anchor.rev, head: packet.anchor.head });
+    }
+    syncDirectory(evidence);
+    syncDirectory(stage);
+    renameSync(stage, destination);
+    syncDirectory(parent);
+  } finally { rmSync(stage, { recursive: true, force: true }); }
+}
+
+function handoffCommand(verb, root, id, opts) {
+  const final = readCheckpoint(opts.checkpoint, id);
+  let packets;
+  if (verb === "pack-handoff") {
+    const events = readHistory(join(root, "operator-desk"), id);
+    const state = replay(id, events);
+    requireExactTip(state, final);
+    const evidence = resolve(opts.evidence ?? join(root, "handoff-evidence"));
+    packets = collectEvidence(state, receipt => readDocument(join(evidence, receipt + ".json"), PACKET_BYTES));
+    const archive = makeArchive(historyBackup(state, events), packets);
+    const target = resolve(opts.out);
+    requireOutsideManagedStore(root, target);
+    directory(dirname(target));
+    publishExclusive(target, archive, "Handoff archive already exists.");
+  } else {
+    const archive = readDocument(opts.file, HANDOFF_BYTES);
+    if (!archive || Object.keys(archive).sort().join(",") !== "history,id,packets,schema" ||
+      archive.schema !== HANDOFF_SCHEMA || archive.id !== id || !archive.packets ||
+      Object.getPrototypeOf(archive.packets) !== Object.prototype) throw new Error("Invalid handoff envelope.");
+    const { state } = validateBackup(id, archive.history);
+    if (Buffer.byteLength(JSON.stringify(archive.history)) + 1 > CHILD_JSON_LIMIT) throw new Error("Working backup exceeds 1 MiB.");
+    requireExactTip(state, final);
+    packets = collectEvidence(state, receipt => Object.hasOwn(archive.packets, receipt) ? archive.packets[receipt] : null);
+    if (Object.keys(packets).length !== Object.keys(archive.packets).length) throw new Error("Unreferenced choice evidence in handoff.");
+    if (verb === "restore-handoff") {
+      requireOutsideManagedStore(root, resolve(opts.into));
+      restoreHandoff(opts.into, archive);
+    }
+  }
+  return { id, rev: final.rev, head: final.head, receipts: Object.keys(packets).sort() };
+}
+
 export function runDesk(args, outputRoot) {
   const root = resolve(outputRoot), store = join(root, "operator-desk");
   const { verb, id, opts } = parse(args);
+  if (["pack-handoff", "check-handoff", "restore-handoff"].includes(verb)) return handoffCommand(verb, root, id, opts);
   if (verb === "reconcile" || verb === "choose") return forkCommand(verb, id, opts, root);
   if (["inspect-choice", "recover-choice", "trace-choice", "attest-choice"].includes(verb)) return choiceCommand(verb, store, id, opts);
   if (verb === "queue") return queue(store, opts);
@@ -337,8 +408,8 @@ export function runDesk(args, outputRoot) {
   if (verb === "show") return state;
   if (verb === "checkpoint") return checkpoint(state);
   if (verb === "drift") return assess(root, state);
-  if (verb === "audit" || verb === "backup") return {
-    ...(verb === "backup" ? { schema: backupSchema(events) } : {}), id, rev: state.rev, head: state.head, events };
+  if (verb === "audit") return { id, rev: state.rev, head: state.head, events };
+  if (verb === "backup") return historyBackup(state, events);
   const { actor, rev, ...data } = opts;
   if (rev !== state.rev) throw new Error("Stale revision. Read the case and retry.");
   if (verb === "recommend" || verb === "decide") {
@@ -358,7 +429,7 @@ function appendTransition(store, id, events, verb, actor, data) {
   const next = replay(id, nextEvents);
   // A readable journal must remain portable through the public backup and restore path.
   if (hasChoiceAttestation(nextEvents)) {
-    const backup = { schema: backupSchema(nextEvents), id, rev: next.rev, head: next.head, events: nextEvents };
+    const backup = historyBackup(next, nextEvents);
     if (Buffer.byteLength(JSON.stringify(backup) + "\n") > CHILD_JSON_LIMIT) throw new Error("Portable history byte limit reached.");
   }
   append(store, id, event);
@@ -378,6 +449,9 @@ export function deskHelp() {
     "choose ID --left BACKUP --right BACKUP --anchor CHECKPOINT --expect PLAN --keep HEAD --actor NAME --reason TEXT --out NEW_FILE",
     "inspect-choice | recover-choice | trace-choice ID --file PACKET --anchor CHECKPOINT --receipt HASH",
     "attest-choice ID --file PACKET --anchor CHECKPOINT --receipt HASH --expect-head CURRENT_HEAD --actor OWNER",
+    "pack-handoff ID --checkpoint FINAL --out NEW_ARCHIVE [--evidence PACKET_DIRECTORY]",
+    "check-handoff ID --file ARCHIVE --checkpoint FINAL",
+    "restore-handoff ID --file ARCHIVE --checkpoint FINAL --into NEW_OUTPUT_ROOT",
     "All changes below require ID, --actor NAME and --rev CURRENT.",
     "assign --to NAME                        finding | request --text TEXT",
     "answer --request REQUEST_REV --text TEXT",

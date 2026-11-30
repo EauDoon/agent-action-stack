@@ -257,3 +257,27 @@ test("attestation at the journal limit refuses cleanly, and replay binds provena
   assert.equal(recover("recover-choice", "alpha", ...laterPins).head, attested.head);
   assert.equal(recover("trace-choice", "alpha", ...pins).attested_rev, 3);
 });
+
+test("an unattested case transfers without packets, and only the exact independently pinned revision is accepted", t => {
+  const { cli, root } = setup(t);
+  const save = (path, doc) => writeFileSync(path, JSON.stringify(doc));
+  const final = join(root, "final.json"), old = join(root, "earlier.json"), path = join(root, "case.handoff.json");
+  cli(...intake);
+  save(old, cli("checkpoint", "alpha"));
+  const finding = cli(...change("finding", 1, "--text", "Receipt observed"));
+  save(final, cli("checkpoint", "alpha"));
+  assert.throws(() => cli("pack-handoff", "alpha", "--checkpoint", old, "--out", path), /final checkpoint/);
+  const match = cli("pack-handoff", "alpha", "--checkpoint", final, "--out", path);
+  assert.deepEqual(match, { id: "alpha", rev: 2, head: finding.head, receipts: [] });
+  assert.throws(() => cli("pack-handoff", "alpha", "--checkpoint", final, "--out", path), /already exists/);
+  const pins = ["--checkpoint", final, "--file", path];
+  assert.deepEqual(cli("check-handoff", "alpha", ...pins), match);
+  assert.throws(() => cli("check-handoff", "alpha", "--checkpoint", old, "--file", path), /final checkpoint/);
+  const dest = join(root, "recovered");
+  assert.throws(() => cli("restore-handoff", "alpha", ...pins, "--into", join(root, "operator-desk", "alpha", "extra")), /outside/);
+  const recovered = cli("restore-handoff", "alpha", ...pins, "--into", dest);
+  assert.deepEqual(recovered, match);
+  assert.deepEqual(runDesk(["audit", "alpha"], dest), cli("audit", "alpha"));
+  assert.deepEqual(readdirSync(join(dest, "handoff-evidence")), []);
+  assert.throws(() => cli("restore-handoff", "alpha", ...pins, "--into", dest), /new output root/);
+});
