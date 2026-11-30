@@ -49,6 +49,8 @@ When two operators continued reviewing separate copies of the same case, use `de
 
 Before handing off continued work, use `desk trace-choice` to compare the working case with both journals in a pinned packet. Its owner can record that link at the reviewed head with `desk attest-choice`. Save a pre-attestation backup if a 2.2 reader needs the case.
 
+To transfer an attested case, create a `desk pack-handoff` archive and retain its final case checkpoint separately. The recipient can verify the journal and the original choice packets for both sides of every fork, then restore them into a fresh output directory.
+
 For the complete decision journey, evidence drift checks, migration, trust limits and recovery commands, see the [operator desk guide](docs/operator-desk.md).
 
 ## Libraries used
