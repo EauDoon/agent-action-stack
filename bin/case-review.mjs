@@ -6,7 +6,7 @@ import { assertRunsDirectory, clipChildStderr, DEFAULT_PATHS, UsageError, export
 
 function assertPageOptions(before, limit) {
   if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new Error("History limit must be an integer from 1 to 50.");
-  if (before !== null && (!isValidRunId(before) || before.length > 200)) throw new Error("Invalid history cursor.");
+  if (before !== null && (!isValidRunId(before) || before.length > 255)) throw new Error("Invalid history cursor.");
 }
 
 /**

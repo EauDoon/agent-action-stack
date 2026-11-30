@@ -547,3 +547,19 @@ Case-review Markdown now carries all five requested settings and a policy-failur
 Case reviews classify verification readiness as unavailable, conflicting, or ready and explain the next read-only step. Ready means that recorded action identity and recomputed digest agree; it does not mean receipts are verified. Missing rail evidence, missing reviews, and conflicting bindings receive separate recovery guidance.
 
 Terminal case history supports --domain refund|inventory|unknown, --outcome settled|compensated|disputed|none, and --search text (case-insensitive, 1 to 200 characters). Filters combine and inspect summary metadata only. They apply within each bounded page: an empty filtered page can still have next_cursor, and callers must keep the same filters when continuing.
+
+### Operational insights from a saved store
+
+`node bin/aas.mjs insights --root .out --limit 25 --json` reads one page of
+recorded cases without executing, replaying or writing them. Continue with the
+returned `--before` cursor. For a CI gate, `--require-readable` needs a
+nonempty page, every case readable, and no known unreadable proof artifact.
+This is a readability check, **not** receipt verification.
+
+The report separates process errors from recorded policy stops, shows the
+compensation rate among outcomes that exist, groups outcomes by domain, and
+counts statuses per stage and proof modes. It buckets canonical timestamps by
+UTC day, flags unavailable cases and damaged proofs, identifies repeated action
+IDs, and reports revision diversity for each pinned component. Counts describe
+this page only. A repeated ID is a review lead, not proof of a duplicate
+transaction. Rates include their denominators; an empty denominator is null.

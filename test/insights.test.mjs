@@ -1,0 +1,41 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {mkdtempSync,mkdirSync,rmSync,readdirSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {analyzePage} from '../bin/case-insights.mjs';
+import {runDemo} from '../bin/aas.mjs';
+
+const cli=fileURLToPath(new URL('../bin/aas.mjs',import.meta.url));
+const row={run_id:'z',domain:'refund',outcome:'compensated',exit_code:0,stages:{decide:'passed',act:'passed',prove:'passed'},
+  action_id:'same', artifacts_unreadable:[],components:[{name:'mandatebound',commit:'a'.repeat(40)}],
+  prove_mode:'rail-review',created_at:'2026-11-01T00:00:00.000Z'};
+
+test('honest denominators, actionable triage, UTC grouping, pin diversity and reused identities',()=>{
+  const r=analyzePage({cases:[row,{...row,run_id:'y',domain:'inventory',outcome:'disputed',exit_code:1,
+    components:[{name:'mandatebound',commit:'b'.repeat(40)}],artifacts_unreadable:['prove'],created_at:'2026-02-30T00:00:00.000Z'},
+    {...row,run_id:'x',action_id:null,outcome:null,prove_mode:null,stages:{decide:'failed',act:'skipped',prove:'skipped'}}],
+    unavailable:['w'],scanned:4,next_cursor:'w'});
+  assert.equal(r.coverage.percent,75);assert.equal(r.measures.compensation_among_recorded_outcomes.percent,50);
+  assert.equal(r.measures.policy_stop.numerator,1);assert.equal(r.measures.nonzero_exit.denominator,3);
+  assert.deepEqual(r.results.by_domain.inventory,{disputed:1});assert.equal(r.results.stage_statuses.act.skipped,1);
+  assert.equal(r.results.prove_modes['rail-review'],2);assert.equal(r.missing_canonical_timestamp,1);
+  assert.equal(r.days_utc['2026-11-01'],2);assert.equal(r.recorded_component_revision_counts.mandatebound,2);
+  assert.deepEqual(r.repeated_action_id_groups,[['z','y']]);assert.equal(r.attention.length,2);assert.equal(r.attention[1].reasons.length,3);
+});
+
+test('CLI gate refuses incomplete and empty pages; produces and consumes bounded history cursors without mutation',async(t)=>{
+  const outputRoot=mkdtempSync(join(tmpdir(),'aas-insights-'));t.after(()=>rmSync(outputRoot,{recursive:true,force:true}));
+  const run=(...args)=>spawnSync(process.execPath,[cli,'insights','--root',outputRoot,'--json',...args],{encoding:'utf8'});
+  assert.equal(run('--require-readable').status,1);assert.equal(JSON.parse(run().stdout).coverage.percent,null);
+  await runDemo([],{paths:{outputRoot},runId:'a',componentResolver:()=>[],runDecideFn:async()=>({ok:false,raw:{passed:false},status:0})});
+  assert.equal(run('--require-readable').status,0);
+  mkdirSync(join(outputRoot,'runs','z'));const names=readdirSync(join(outputRoot,'runs'));
+  const first=run('--require-readable','--limit','1');assert.equal(first.status,1);
+  assert.equal(JSON.parse(first.stdout).next_cursor,'z');assert.equal(run('--before','z','--require-readable').status,0);
+  assert.equal(run('--before','z'.repeat(220)).status,0);assert.equal(run('--before','z'.repeat(256)).status,2);
+  for(const args of [['--limit','51'],['--limit','0'],['--json'],['--fake']])assert.equal(run(...args).status,2);
+  assert.deepEqual(names,readdirSync(join(outputRoot,'runs')));
+});
