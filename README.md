@@ -33,6 +33,18 @@ contains that route's documentation graph. Browsing works before bootstrap,
 without a case store. With scripting disabled, the page lists the same paths
 and stage reference.
 
+## Review a case locally
+
+The V2 operator desk turns an existing saved run or a manually entered concern into a review case. A named owner records findings, answers outstanding questions and proposes a disposition. A second operator label records the decision or returns the case for more work. Each command runs offline and the journal survives restarts.
+
+```sh
+node bin/aas.mjs desk intake refund-17 --actor anne --title "Review duplicate refund" --priority high
+node bin/aas.mjs desk queue --owner anne
+node bin/aas.mjs desk show refund-17
+```
+
+For the complete decision journey, evidence drift checks, migration, trust limits and recovery commands, see the [operator desk guide](docs/operator-desk.md).
+
 ## Libraries used
 
 | Stage | Public repo | Role in this demo |

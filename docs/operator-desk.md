@@ -1,0 +1,53 @@
+# Local operator case review
+
+Previously, an operator could inspect and replay a saved synthetic run. The desk adds a separate journal for a team's questions, findings and disposition. The desk takes operator input and reads saved files. Its commands run offline without component checkouts. A disposition records human judgment and has no effect on a payment, account or connector.
+
+## Work a case
+
+Run each command from the checkout. Examples use the default output root, `.out`. Append `--root PATH` to choose another store. Each successful command prints one JSON document. Supply the current `rev` from `show` or the previous successful update.
+
+```sh
+node bin/aas.mjs desk intake invoice-17 --actor anne --title "Review disputed invoice" --priority high
+node bin/aas.mjs desk assign invoice-17 --actor anne --rev 1 --to mira
+node bin/aas.mjs desk finding invoice-17 --actor mira --rev 2 --text "Reviewed the local receipt"
+node bin/aas.mjs desk request invoice-17 --actor mira --rev 3 --text "Which receipt covers the second line?"
+node bin/aas.mjs desk answer invoice-17 --actor mira --rev 4 --request 4 --text "Receipt 17B covers that line"
+node bin/aas.mjs desk recommend invoice-17 --actor mira --rev 5 --outcome accept --reason "Both lines reconciled"
+node bin/aas.mjs desk decide invoice-17 --actor tess --rev 6 --reason "Compared finding and answer with both receipts"
+node bin/aas.mjs desk audit invoice-17
+```
+
+The request number is its event revision. The decision adopts the pending recommendation. A reviewer who disagrees uses `return` with a reason. The owner can later `reopen` a closed case with a reason. Returning or reopening requires a fresh finding before the next recommendation. Prior recommendations and decisions remain in `audit`. Run `node bin/aas.mjs desk help` for the complete command list.
+
+## Workflow and acceptance evidence
+
+| Capability | Operator action and acceptance condition |
+| --- | --- |
+| Intake | Create a named case with a title, priority and initial owner. Repeating its ID cannot replace history. |
+| Evidence binding | Supply `--run RUN_ID` at intake. The binding covers the SHA-256 of the serialized exported bundle. The desk reads the existing manifest, report and stage artifacts without altering them. |
+| Drift and correction | Run `drift` to see matching, changed, missing, unreadable or unbound evidence. Unavailable or changed bound evidence prevents recommendation and sign-off. Use `rebind --run RUN_ID --reason TEXT` in review to accept a fresh binding explicitly. |
+| Work queue | Page by ascending case ID using `queue --after ID --limit N`; owner, priority and state filters apply to that scanned page. A damaged case appears under `unavailable`. Continue until `next_cursor` is null. |
+| Handoff | The current owner transfers review with `assign`. A previous owner's attempt to update the case fails. |
+| Findings | Record attributed observations required for the current review cycle. Findings from a previous cycle remain available. |
+| Information requests | A numbered question stays open until its owner records an answer. Outstanding questions block recommendation and a second answer to the same question fails. |
+| Recommendation and sign-off | The owner proposes accept or decline with a reason. A different operator label can adopt or return it. An attempt to sign one's own recommendation fails. |
+| Reopening | Reopen with a reason, revisit evidence and enter a fresh finding. The audit retains the earlier disposition. |
+| Revision conflict handling | Concurrent processes publishing at the same revision have one winner. After a stale or interrupted response, read the current state and audit before deciding whether to retry. |
+| Audit | Inspect ordered events, operator labels, UTC timestamps, revision numbers, reasons, SHA-256 links and the current head. Reading validates each transition and hash link. |
+| Recovery | Restore a backup into an unused case ID of the same name in a different store. All events, transitions, ID, revision count and head must validate before publication. |
+
+The two desk suites in `npm test` cover a five-file legacy disputed run, drift, missing and unreadable evidence, concurrent CLI processes, filtered queue traversal, a completed decision across restarts, malformed or conflicting restores, review gates, corrective review and historical decisions.
+
+## Backup and migration
+
+```sh
+node bin/aas.mjs desk backup invoice-17 > invoice-17.history.json
+node bin/aas.mjs desk restore invoice-17 --file invoice-17.history.json --root recovered
+node bin/aas.mjs desk audit invoice-17 --root recovered
+```
+
+Use a UTF-8 backup file. The example uses a shell that writes UTF-8 redirection. Compare the recovered revision and head with your independently retained values. Recovery validates journal structure and consistency. A person who controls the store can truncate history or rewrite it and recompute the hashes. Actor names are locally supplied labels. The OS account and access to the directory form the trust boundary. A second label alone cannot authenticate a second person.
+
+Existing `.out/runs` directories and portable replay bundles keep their formats. Open a new case for an existing run using its ID. The first desk write creates `operator-desk/` under the chosen root. Back up the source run separately to preserve its original artifacts. Restoring only the journal preserves the decision history; `drift` reports missing until the bound run is present. A matching digest describes the exported JSON content, including its field order, and does not perform receipt verification. Use the existing `aas verify` workflow for receipts.
+
+Use a local filesystem that supports hard links and atomic directory renames. Each case supports 256 events; a full case can still be read and backed up. Keep that limit in mind on long reviews. An interrupted process can leave hidden staging entries. Fresh processes ignore these entries and read published revisions only. The desk rejects symbolic links in the chosen store path. A trusted operator should control that directory and its parents during use.
