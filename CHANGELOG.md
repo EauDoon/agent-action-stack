@@ -6,6 +6,13 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-11-30
+
+### Added
+
+- Compare two valid case backups with a shared checkpoint, inspect their common tip and both branches, and record an explicit branch selection with the operator's reason.
+- A portable choice packet retains both complete journals. Inspect it or recover the selected history with the independently retained checkpoint and decision receipt. Existing decisions and case formats remain compatible.
+
 ## [2.1.0] - 2026-11-30
 
 ### Added
@@ -421,7 +428,8 @@ Requires Node.js 20+ and Python 3.11+.
 - A refund policy fixture with passing and failing responses, and a
   bootstrap script that clones the three public components into `deps/`.
 
-[Unreleased]: https://github.com/EauDoon/agent-action-stack/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/EauDoon/agent-action-stack/compare/v2.2.0...HEAD
+[2.2.0]: https://github.com/EauDoon/agent-action-stack/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/EauDoon/agent-action-stack/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/EauDoon/agent-action-stack/compare/v0.3.0...v2.0.0
 [0.3.0]: https://github.com/EauDoon/agent-action-stack/compare/v0.2.0...v0.3.0
