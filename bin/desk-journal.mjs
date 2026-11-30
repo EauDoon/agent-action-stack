@@ -136,20 +136,24 @@ export function makeEvent(id, events, verb, actor, data) {
   return { ...body, hash: digest(body) };
 }
 
-// Replay validates both the hash links and the same transition rules used on write.
+// All entry points use the same arithmetic, hash binding and transition checks.
+// The projection belongs to this replay operation and is advanced in place.
+export function advanceVerified(id, state, event) {
+  const revision = (state?.rev ?? 0) + 1;
+  requireThat(revision <= MAX_EVENTS, "Journal exceeds its event budget.");
+  exactFields(event, ["id", "rev", "previous", "time", "verb", "actor", "data", "hash"]);
+  const { hash, ...body } = event;
+  requireThat(event.id === id && event.rev === revision && event.previous === (state?.head ?? null) &&
+    typeof event.time === "string" && new Date(event.time).toISOString() === event.time &&
+    digest(body) === hash, "Invalid journal identity, revision, date or hash chain.");
+  return Object.assign(reduce(state, event), { rev: revision, head: hash });
+}
+
 export function replay(id, events) {
   identifier(id);
   requireThat(Array.isArray(events) && events.length >= 1 && events.length <= MAX_EVENTS,
     "Journal must contain 1–256 events.");
-  let state = null, previous = null;
-  for (const [index, event] of events.entries()) {
-    exactFields(event, ["id", "rev", "previous", "time", "verb", "actor", "data", "hash"]);
-    const { hash, ...body } = event;
-    requireThat(event.id === id && event.rev === index + 1 && event.previous === previous &&
-      typeof event.time === "string" && new Date(event.time).toISOString() === event.time &&
-      digest(body) === hash, "Invalid journal identity, revision, date or hash chain.");
-    state = reduce(state, event);
-    previous = hash;
-  }
-  return { ...state, rev: events.length, head: previous };
+  let state = null;
+  for (const event of events) state = advanceVerified(id, state, event);
+  return state;
 }
