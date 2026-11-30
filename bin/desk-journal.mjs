@@ -36,7 +36,7 @@ export function identifier(value) {
   return value;
 }
 
-function prose(value, limit = 500) {
+export function prose(value, limit = 500) {
   requireThat(typeof value === "string" && value.trim() === value &&
     value.length > 0 && value.length <= limit && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value),
   "Text must be bounded plain text on one line.");

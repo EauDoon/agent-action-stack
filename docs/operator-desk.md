@@ -85,3 +85,29 @@ node bin/aas.mjs desk audit invoice-17 --root recovered
 Diagnosis reads and validates consecutive events up to the first gap, invalid event or journal limit. It prints the last verified prefix, the issue and its revision when applicable. A diagnostic completes successfully even when it reports damage; inspect `healthy` and `checkpoint_relation`. Deleting a complete suffix can leave a structurally healthy shorter journal, so a separately retained checkpoint matters. A checkpoint generated from the damaged store during diagnosis only describes what is currently readable.
 
 Salvage copies exactly the prefix identified by the operator's checkpoint into an unused destination case under a disjoint output root. Neither output root may contain the other. Damage before the checkpoint prevents recovery at that revision. A later broken or unconfirmed suffix stays at the source. If a trustworthy earlier checkpoint exists, choose it explicitly to recover that earlier state. Copy the bound evidence separately and inspect `drift` in the recovered store. Concurrent operators should use `show` there to confirm the recovered state and revision before recording further decisions.
+
+### Reconcile two histories in 2.2
+
+Two teams can restore the same case and reach different conclusions. Both histories can pass a 2.1 extension check against the same retained checkpoint. Compare the backups together to locate their last shared event and inspect the subsequent findings, answers, recommendations and decisions.
+
+```sh
+node bin/aas.mjs desk reconcile invoice-17 --left office-a.json --right office-b.json --anchor trusted-invoice-17.json
+```
+
+The command validates both full journals and their relationship to the checkpoint before reporting a plan. The result identifies an identical history, a left or right continuation, or a fork. The `shared` revision can be later than the checkpoint. Each side includes its head hash, projected review state and complete events after the shared revision. `differences` names the projected fields that differ, including answered requests and findings. Different event histories can end in the same projected state, so read the suffixes even when that list is empty.
+
+Only a fork needs a branch selection. The operator may defer by retaining the two backups for later review. To record a choice, replace `PLAN` with the comparison's plan digest and `HEAD` with the exact head of the branch to preserve for continued work. Swapping the input file order yields the same plan. Replacing either branch or changing the checkpoint requires a fresh comparison.
+
+```sh
+node bin/aas.mjs desk choose invoice-17 --left office-a.json --right office-b.json --anchor trusted-invoice-17.json --expect PLAN --keep HEAD --actor mira --reason "Original receipt matches the finding on this branch" --out invoice-17.choice.json
+```
+
+The output file must be new and its parent directory must exist. Keep it outside journal and evidence directories. Concurrent writers to the same file have one winner. The packet contains both original event arrays, the checkpoint identity, the selected head, actor label, time and reason. Retain the printed receipt digest independently from the packet, along with the original checkpoint. Separate filenames can contain separate operator choices; explicitly select the intended receipt during handoff.
+
+```sh
+node bin/aas.mjs desk inspect-choice invoice-17 --file invoice-17.choice.json --anchor trusted-invoice-17.json --receipt RECEIPT
+node bin/aas.mjs desk recover-choice invoice-17 --file invoice-17.choice.json --anchor trusted-invoice-17.json --receipt RECEIPT --root recovered
+node bin/aas.mjs desk audit invoice-17 --root recovered
+```
+
+Replace `RECEIPT` with the independently held digest from the decision. Inspection and recovery replay both journals, check the common checkpoint, bind the plan to both heads and verify the retained receipt. Recovery requires an unused destination case ID. It reproduces the selected journal exactly, including its original decisions. The alternate journal and operator rationale stay in the portable packet. Retain that packet for later review. Source run artifacts still require separate backup. Operator labels and unsigned receipts rely on the same local trust boundary as the 2.1 desk.
