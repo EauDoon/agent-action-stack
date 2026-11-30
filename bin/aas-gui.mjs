@@ -905,7 +905,7 @@ export function createGuiServer({
       }
       if (request.method === "GET" && url.pathname === "/api/history") {
         if (!hasOnlySingleOptions(url.searchParams, new Set(["before", "limit"]))
-          || (url.searchParams.has("before") && (!isValidRunId(url.searchParams.get("before")) || url.searchParams.get("before").length > 200))
+          || (url.searchParams.has("before") && (!isValidRunId(url.searchParams.get("before")) || url.searchParams.get("before").length > 255))
           || (url.searchParams.has("limit") && !/^(?:[1-9]|[1-4][0-9]|50)$/.test(url.searchParams.get("limit")))) {
           sendJson(response, 400, { error: "Invalid history page options." }); return;
         }

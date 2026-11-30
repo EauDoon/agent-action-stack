@@ -348,6 +348,7 @@ Usage:
   aas verify --all [--root output-dir] [--before run-id] [--limit 1..50] [--json]
   aas inspect <run-id> [--root output-dir] [--json|--markdown]
   aas runs [--root output-dir] [--json]
+  aas insights [--root output-dir] [--before run-id] [--limit 1..50] [--require-readable] [--json]
   aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--search text] [--json]
   aas compare <run-id> <run-id> [--root output-dir] [--json|--markdown]
   aas prune --keep <n> [--root output-dir] [--dry-run] [--json]
@@ -364,6 +365,7 @@ Commands:
   inspect Read a saved case as Markdown or JSON without verifying receipts
   latest  Print the latest complete saved run identity
   runs    List persisted runs newest-first
+  insights Summarize one recorded case page without verifying or executing it
   cases   List bounded case summaries (outcome, policy, review, digest)
   compare Compare two cases and classify identical, different, or not comparable
   prune   Remove oldest runs beyond --keep (latest stays; --dry-run previews)
@@ -387,9 +389,10 @@ Options:
                            or review of the same-case rail bundle
   --domain refund|inventory  Synthetic action domain (default: refund)
   --root output-dir        Saved-case storage for latest, verify, inspect, runs, cases,
-                           compare, export, and prune (default: .out)
+                           insights, compare, export, and prune (default: .out)
   --out <path>             Write an export to this file (refuses to replace; see --overwrite)
   --overwrite              Allow --out to replace an existing file
+  --require-readable       insights: fail on empty, unreadable or damaged pages
   --all                    verify: re-verify a newest-first page of saved cases and
                            name the verifier revisions (exit 1 on a conflicting,
                            unsupported, unreadable, or failed case; unavailable
@@ -2293,7 +2296,7 @@ async function runCasesCommand(args, { asJson, outputRoot = DEFAULT_PATHS.output
   const { listCasePage, parseCasePageArgs } = await import("./case-review.mjs");
   let pageOptions;
   try { pageOptions = parseCasePageArgs(args); } catch (error) { throw new UsageError(error.message); }
-  if ((pageOptions.limit !== undefined && (pageOptions.limit < 1 || pageOptions.limit > 50)) || (pageOptions.before !== undefined && (!isValidRunId(pageOptions.before) || pageOptions.before.length > 200))) throw new UsageError("Invalid history page options.");
+  if ((pageOptions.limit !== undefined && (pageOptions.limit < 1 || pageOptions.limit > 50)) || (pageOptions.before !== undefined && (!isValidRunId(pageOptions.before) || pageOptions.before.length > 255))) throw new UsageError("Invalid history page options.");
   const page = listCasePage({ ...pageOptions, outputRoot });
   const cases = page.cases;
   if (asJson) {
@@ -2682,7 +2685,7 @@ async function runVerifyAllCommand(args, { asJson, outputRoot, nodeVersion, veri
         if (!/^[1-9][0-9]?$/.test(value) || Number(value) > 50) throw new UsageError(`--limit must be an integer from 1 to 50. ${VERIFY_ALL_USAGE}`);
         limit = Number(value);
       } else {
-        if (!isValidRunId(value) || value.length > 200) throw new UsageError(`Invalid --before run id. ${VERIFY_ALL_USAGE}`);
+        if (!isValidRunId(value) || value.length > 255) throw new UsageError(`Invalid --before run id. ${VERIFY_ALL_USAGE}`);
         before = value;
       }
     } else {
@@ -2814,10 +2817,11 @@ export async function main(argv = process.argv.slice(2), options = {}) {
     }
     return;
   }
-  if (command === "runs" || command === "cases" || command === "compare" || command === "prune") {
+  if (command === "runs" || command === "cases" || command === "insights" || command === "compare" || command === "prune") {
     try {
       const { args, outputRoot } = parseRootArgs(argv.slice(1));
       if (command === "runs") runRunsCommand(args, { asJson, outputRoot });
+      else if (command === "insights") process.exitCode = (await import("./case-insights.mjs")).runInsights(args, outputRoot);
       else if (command === "cases") await runCasesCommand(args, { asJson, outputRoot });
       else if (command === "compare") await runCompareCommand(args, { asJson, outputRoot });
       else runPruneCommand(args, { asJson, outputRoot });
