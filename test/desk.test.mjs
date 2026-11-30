@@ -163,3 +163,36 @@ test("diagnose distinguishes structural integrity, unexpected entries and an ind
   assert.equal(shorter.prefix.rev, 1);
   assert.equal(shorter.checkpoint_relation, "shorter");
 });
+
+test("a fork of open reviews surfaces conflicting findings and answers to already closed questions", t => {
+  const { root, cli } = setup(t);
+  cli(...intake);
+  cli(...change("request", 1, "--text", "Which receipt?"));
+  const save = (name, document) => {
+    const path = join(root, name);
+    writeFileSync(path, JSON.stringify(document));
+    return path;
+  };
+  const anchor = save("checkpoint.json", cli("checkpoint", "alpha"));
+  const common = save("common.json", cli("backup", "alpha"));
+  const other = (...args) => runDesk(args, join(root, "copy"));
+  other("restore", "alpha", "--file", common, "--anchor", anchor);
+  for (const [operate, text] of [[cli, "Receipt matches"], [other, "Receipt conflicts"]]) {
+    operate(...change("finding", 2, "--text", text));
+    operate(...change("answer", 3, "--request", "2", "--text", text));
+  }
+  const left = save("left.json", cli("backup", "alpha")), right = save("right.json", other("backup", "alpha"));
+  const inputs = ["--anchor", anchor, "--left", left, "--right", right];
+  const comparison = cli("reconcile", "alpha", ...inputs);
+  assert.equal(comparison.relation, "forked");
+  assert.deepEqual(comparison.differences, ["findings", "requests"]);
+  assert.deepEqual(comparison.left.open_requests, []);
+  assert.equal(comparison.right.open_requests.length, 0);
+  assert.equal(comparison.left.findings_count, 1);
+  for (const directory of ["operator-desk", "runs"]) {
+    assert.throws(() => cli("choose", "alpha", ...inputs, "--expect", comparison.plan, "--keep", comparison.left.head,
+      "--actor", "mira", "--reason", "Read both branches", "--out", join(root, directory, "alpha", "005.json")),
+    /outside the desk journal/);
+  }
+  assert.equal(cli("show", "alpha").rev, 4);
+});
