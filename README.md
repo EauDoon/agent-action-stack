@@ -47,6 +47,8 @@ Use `desk checkpoint` to retain a case revision and hash independently. You can 
 
 When two operators continued reviewing separate copies of the same case, use `desk reconcile` to compare the branches. A decision packet preserves both journals, the selected branch head and the operator’s rationale.
 
+Before handing off continued work, use `desk trace-choice` to compare the working case with both journals in a pinned packet. Its owner can record that link at the reviewed head with `desk attest-choice`. Save a pre-attestation backup if a 2.2 reader needs the case.
+
 For the complete decision journey, evidence drift checks, migration, trust limits and recovery commands, see the [operator desk guide](docs/operator-desk.md).
 
 ## Libraries used
