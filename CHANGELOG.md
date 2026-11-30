@@ -6,14 +6,18 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-11-30
+
 ### Security
 
-- The next release will keep unrecognized saved options and nested response-file payloads out of JSON case handoffs, not only Markdown. File handoffs report a basename, SHA-256 digest and byte count, not input contents or paths.
+- Case handoffs keep unrecognized saved options and nested response-file payloads out of JSON case handoffs, not only Markdown. File handoffs report a basename, SHA-256 digest and byte count, not input contents or paths.
 
 - Pruning now verifies saved-run metadata before selecting cases for retention and leaves unrecognized entries untouched.
 - Saved-case Markdown reviews now render terminal control and bidirectional override characters as visible Unicode code points, preventing imported labels from hiding or rewriting review output.
 
 ### Added
+
+- The local operator desk supports manual intake, saved-run binding and drift checks, paginated work queues, owner handoff, findings, information requests, second-operator review, revision-checked decisions, reopening, and portable journal recovery. See [the operator guide](docs/operator-desk.md) for the workflow and migration.
 - A diagram key, higher-contrast dashed handoffs outside the selected trace, and compact phone controls improve evidence atlas readability. The camera keeps markers in frame and places overlapping labels on separate rows during orbit.
 - A read-only evidence atlas in the existing workbench and offline checkout
   traces four paths through the orchestrator, links the pinned component
@@ -410,7 +414,8 @@ Requires Node.js 20+ and Python 3.11+.
 - A refund policy fixture with passing and failing responses, and a
   bootstrap script that clones the three public components into `deps/`.
 
-[Unreleased]: https://github.com/EauDoon/agent-action-stack/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/EauDoon/agent-action-stack/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/EauDoon/agent-action-stack/compare/v0.3.0...v2.0.0
 [0.3.0]: https://github.com/EauDoon/agent-action-stack/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/EauDoon/agent-action-stack/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/EauDoon/agent-action-stack/releases/tag/v0.1.0
