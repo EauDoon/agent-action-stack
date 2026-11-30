@@ -147,3 +147,33 @@ A standalone restored journal carries the operator's recorded assertions. Supply
 2.3 reads the 2.0–2.2 journal and packet formats. Trace is read-only. A case first acquires the new event format when its owner successfully attests. Backups of attested cases use `operator-history/v2`, and choices containing any such journal use `operator-choice/v2`. Histories and choices without attestations continue to use v1. Keep attested stores on 2.3 or later. A 2.2 CLI rejects an attested case on replay and cannot restore the v2 envelope. To supply a 2.2 reader, restore the saved **v1 pre-attestation backup** under an unused case ID of the same name in a separate output root. That copy ends before the new provenance record. A retained 2.2 choice packet can also recover its archived selected tip; that tip may predate later local work.
 
 Run `node --test test/desk-continuity.test.mjs test/desk.test.mjs` from this checkout to reproduce the continuity and limit checks. The independent test computes SHA-256 hashes from numbered event files and the choice packet, stops both branch continuations at the same revision and checks that only the selected lineage can be attested. It also exercises a changed working head, simultaneous writers, and recovery in a fresh process. The desk suite covers a full 256-event case, an inconsistent imported provenance claim, and a later choice packet containing a previous attestation.
+
+### Transfer a verifiable case in 2.4
+
+A journal backup carries the case's recorded attestations. A colleague who needs to verify those assertions also needs the original choice packets, including any earlier choices recorded in a dissenting branch. The handoff archive carries those packets and the working journal as one file. Keep the final working checkpoint separately under the recipient's control.
+
+1. Review the working case. Retain its final checkpoint and deliver that checkpoint through a separately trusted process. A checkpoint arriving solely from inside the archive cannot establish which revision the recipient expected.
+2. Collect the original choice packets in a directory, naming each file by the receipt printed by `desk choose` followed by `.json`. Keep the complete packet with both journals. The directory may contain evidence for other cases; packing reads only the referenced receipts.
+3. Pack the exact checked revision, then transfer the archive. A different root, later edit or earlier history fails if its case ID, revision or head differs from the retained checkpoint.
+
+```sh
+node bin/aas.mjs desk checkpoint invoice-17 --root working > trusted-final.json
+node bin/aas.mjs desk pack-handoff invoice-17 --root working --checkpoint trusted-final.json --evidence saved-packets --out invoice-17.handoff.json
+node bin/aas.mjs desk check-handoff invoice-17 --file invoice-17.handoff.json --checkpoint trusted-final.json
+node bin/aas.mjs desk restore-handoff invoice-17 --file invoice-17.handoff.json --checkpoint trusted-final.json --into received-store
+node bin/aas.mjs desk audit invoice-17 --root received-store
+```
+
+Inspection is read-only. Its JSON report lists the case ID, revision, head and sorted receipts. Every referenced packet is replayed, including both original branch journals. The verifier follows attestations in either branch, checks the referenced packet and compares the recorded attribution, rationale and alternate decision against it. A missing, substituted, unreferenced or inconsistent packet fails verification. The limits are 64 distinct packets and 16 MiB for the archive. The existing working-history and individual choice-packet limits still apply. A case with no attestations has an empty receipt list.
+
+Restore repeats verification and stages the journal, packets and derived checkpoints before publishing one fresh directory. The destination must be absent and its parent must already exist. Concurrent restores to that destination have one winner. Place both archive and destination outside existing journals and evidence directories on a trusted local filesystem. After recovery, replace `RECEIPT` below with the original receipt of an attestation in the working journal.
+
+```sh
+node bin/aas.mjs desk trace-choice invoice-17 --root received-store --file received-store/handoff-evidence/RECEIPT.json --anchor received-store/handoff-evidence/RECEIPT.checkpoint.json --receipt RECEIPT
+```
+
+The archive's checkpoint chain authenticates the recovered packet references relative to the separately trusted final tip. Derived checkpoint files enable the ordinary packet inspection commands. A nested choice occurring only on an alternate branch can be inspected using `desk inspect-choice`; the working case need not descend from that nested choice. Packing a restored case defaults to its `handoff-evidence/` directory. Capture a fresh final checkpoint after further work.
+
+The handoff covers decision journals and their choice evidence. If the case binds a separate saved run, transfer those original run artifacts separately and inspect `drift`. The handoff does not authenticate human identities, substantiate the underlying claim, or establish whether another copy advanced after the checkpoint. Restored journals retain the same 2.3 formats. The archive commands require 2.4.
+
+Run `node --test test/desk-handoff.test.mjs test/desk.test.mjs` for the handoff journeys and boundary checks.
