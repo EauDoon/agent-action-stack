@@ -1,6 +1,8 @@
-import { digest, identifier, prose, replay } from "./desk-journal.mjs";
+import { digest, hasChoiceAttestation, identifier, prose, replay } from "./desk-journal.mjs";
 
-const packetSchema = "agent-action-stack.operator-choice/v1";
+function packetSchema(journals) {
+  return journals.some(hasChoiceAttestation) ? "agent-action-stack.operator-choice/v2" : "agent-action-stack.operator-choice/v1";
+}
 const hashPattern = /^[0-9a-f]{64}$/;
 
 function requireDigest(value, label) {
@@ -37,7 +39,7 @@ export function compareHistories(anchor, left, right) {
   const leftView = branchView(left, sharedRev), rightView = branchView(right, sharedRev);
   // Compare the entire projected record, including questions already closed.
   // Suffixes also reveal events that ended in matching projected states.
-  const differences = ["state", "owner", "source", "findings", "requests", "recommendation", "decision", "review_start"]
+  const differences = ["state", "owner", "source", "findings", "requests", "recommendation", "decision", "review_start", "choice_provenance"]
     .filter(field => JSON.stringify(left.state[field]) !== JSON.stringify(right.state[field]));
   return { id: anchor.id, relation, plan, shared, differences, left: leftView, right: rightView };
 }
@@ -58,7 +60,7 @@ export function makeChoice(anchor, left, right, opts) {
   // Retain complete original journals. The selected branch is named by its
   // content hash; input order never identifies an operator's choice.
   const journals = [left.events, right.events].sort((a, b) => a.at(-1).hash < b.at(-1).hash ? -1 : 1);
-  const body = { schema: packetSchema, id: anchor.id, anchor: { rev: anchor.rev, head: anchor.head },
+  const body = { schema: packetSchema(journals), id: anchor.id, anchor: { rev: anchor.rev, head: anchor.head },
     plan: compared.plan, keep: opts.keep, actor: opts.actor, reason: opts.reason, recorded_at: new Date().toISOString(),
     journals };
   const packet = { ...body, receipt: digest(body) };
@@ -69,9 +71,9 @@ export function verifyChoice(packet, anchor, receipt) {
   requireDigest(receipt, "receipt");
   const keys = ["schema", "id", "anchor", "plan", "keep", "actor", "reason", "recorded_at", "journals", "receipt"];
   if (!packet || typeof packet !== "object" || Array.isArray(packet) || Object.keys(packet).length !== keys.length ||
-    !keys.every(key => Object.hasOwn(packet, key)) || packet.schema !== packetSchema || packet.id !== anchor.id ||
+    !keys.every(key => Object.hasOwn(packet, key)) || packet.id !== anchor.id ||
     !packet.anchor || Object.keys(packet.anchor).length !== 2 || packet.anchor.rev !== anchor.rev || packet.anchor.head !== anchor.head ||
-    !Array.isArray(packet.journals) || packet.journals.length !== 2) throw new Error("Invalid choice packet or checkpoint.");
+    !Array.isArray(packet.journals) || packet.journals.length !== 2 || packet.schema !== packetSchema(packet.journals)) throw new Error("Invalid choice packet or checkpoint.");
   const { receipt: recordedReceipt, ...body } = packet;
   if (recordedReceipt !== receipt || digest(body) !== receipt) throw new Error("Choice packet differs from the pinned receipt.");
   identifier(packet.actor);
@@ -84,7 +86,45 @@ export function verifyChoice(packet, anchor, receipt) {
   if (comparison.relation !== "forked" || comparison.plan !== packet.plan) throw new Error("Choice does not bind this fork.");
   const selected = branches.find(branch => branch.state.head === packet.keep);
   if (!selected) throw new Error("Choice names an unknown branch.");
-  return { selected, summary: { ...choiceSummary(packet), shared: comparison.shared,
+  const alternate = branches.find(branch => branch !== selected);
+  return { selected, alternate, summary: { ...choiceSummary(packet), shared: comparison.shared,
     branches: branches.map(branch => ({ rev: branch.state.rev, head: branch.state.head,
       state: branch.state.state, decision: branch.state.decision })) } };
+}
+
+function matchedRevisions(current, archived) {
+  let matched = 0;
+  while (matched < current.length && matched < archived.length && current[matched].hash === archived[matched].hash) matched++;
+  return matched;
+}
+
+export function choiceProvenance(choice, anchor) {
+  const { selected, alternate, summary } = choice;
+  const decision = alternate.state.decision;
+  return { receipt: summary.receipt, plan: summary.plan, anchor: anchor.head, anchor_rev: anchor.rev,
+    shared: summary.shared.head, shared_rev: summary.shared.rev, selected: selected.state.head, selected_rev: selected.state.rev,
+    alternate: alternate.state.head, alternate_rev: alternate.state.rev, alternate_state: alternate.state.state,
+    alternate_outcome: decision?.outcome ?? null, alternate_actor: decision?.actor ?? null, alternate_reason: decision?.reason ?? null,
+    chooser: summary.actor, choice_reason: summary.reason };
+}
+
+export function traceChoice(choice, events, state, provenance) {
+  const matchedSelected = matchedRevisions(events, choice.selected.events);
+  const matchedAlternate = matchedRevisions(events, choice.alternate.events);
+  let relation = "divergent";
+  if (matchedSelected === choice.selected.events.length) relation = events.length === matchedSelected ? "selected" : "selected-extension";
+  else if (matchedAlternate === choice.alternate.events.length) relation = events.length === matchedAlternate ? "alternate" : "alternate-extension";
+  else if (events.length === matchedSelected && events.length === matchedAlternate) relation = "shared-prefix";
+  else if (events.length === matchedSelected) relation = "selected-prefix";
+  else if (events.length === matchedAlternate) relation = "alternate-prefix";
+  const record = state.choice_provenance?.find(entry => entry.receipt === provenance.receipt);
+  if (record && Object.keys(provenance).some(key => record[key] !== provenance[key])) {
+    throw new Error("Recorded provenance conflicts with the independently pinned choice packet.");
+  }
+  return { id: state.id, relation, eligible: relation === "selected" || relation === "selected-extension",
+    current: { rev: state.rev, head: state.head, owner: state.owner, state: state.state, decision: state.decision },
+    selected: { rev: choice.selected.state.rev, head: provenance.selected, matched_revisions: matchedSelected },
+    alternate: { rev: choice.alternate.state.rev, head: provenance.alternate, matched_revisions: matchedAlternate,
+      decision: choice.alternate.state.decision },
+    attested_rev: record?.rev ?? null, receipt: provenance.receipt };
 }

@@ -2,19 +2,22 @@ import { constants, closeSync, fsyncSync, linkSync, lstatSync, mkdirSync, mkdtem
   openSync, readdirSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { exportRunBundle, isValidRunId, readBoundedCaseJson, UsageError } from "./aas.mjs";
-import { advanceVerified, digest, identifier, makeEvent, MAX_EVENTS, portableId, PRIORITIES, replay, STATES } from "./desk-journal.mjs";
+import { CHILD_JSON_LIMIT, exportRunBundle, isValidRunId, readBoundedCaseJson, UsageError } from "./aas.mjs";
+import { advanceVerified, digest, hasChoiceAttestation, identifier, makeEvent, MAX_EVENTS, portableId, PRIORITIES, replay, STATES } from "./desk-journal.mjs";
 
-import { compareHistories, makeChoice, verifyChoice } from "./desk-reconciliation.mjs";
+import { choiceProvenance, compareHistories, makeChoice, traceChoice, verifyChoice } from "./desk-reconciliation.mjs";
 
-const backupSchema = "agent-action-stack.operator-history/v1";
+function backupSchema(events) {
+  return hasChoiceAttestation(events) ? "agent-action-stack.operator-history/v2" : "agent-action-stack.operator-history/v1";
+}
 const checkpointSchema = "agent-action-stack.operator-checkpoint/v1";
 const pendingFile = /^\.pending-[a-f0-9-]{36}$/;
 const forkInputs = ["left", "right", "anchor"];
 const choiceInputs = ["file", "anchor", "receipt"];
 const fields = {
   reconcile: forkInputs, choose: [...forkInputs, "expect", "keep", "actor", "reason", "out"],
-  "inspect-choice": choiceInputs, "recover-choice": choiceInputs,
+  "inspect-choice": choiceInputs, "recover-choice": choiceInputs, "trace-choice": choiceInputs,
+  "attest-choice": [...choiceInputs, "expect-head", "actor"],
   intake: ["actor", "title", "priority?", "run?"], queue: ["owner?", "state?", "priority?", "after?", "limit?"],
   show: [], audit: [], backup: [], drift: [], restore: ["file", "anchor?", "allow-extension?"],
   checkpoint: [], diagnose: ["anchor?"], "check-backup": ["file", "anchor", "allow-extension?"], salvage: ["anchor", "into"],
@@ -198,7 +201,7 @@ function readCheckpoint(file, id) {
 function loadBackup(id, file) {
   const doc = readDocument(file);
   if (!doc || Object.keys(doc).sort().join(",") !== "events,head,id,rev,schema" ||
-    doc.schema !== backupSchema || doc.id !== id) throw new Error("Invalid backup envelope or identity.");
+    doc.schema !== backupSchema(doc.events) || doc.id !== id) throw new Error("Invalid backup envelope or identity.");
   const state = replay(id, doc.events);
   if (doc.rev !== state.rev || doc.head !== state.head) throw new Error("Backup head differs from its history.");
   return { events: doc.events, state };
@@ -241,7 +244,7 @@ function scanPrefix(store, id, through = null) {
     if (!files.has(name)) { issue = { code: "missing-event", revision: rev }; break; }
     try {
       const event = readBoundedCaseJson(join(dir, name), 8192);
-      state = advanceVerified(id, state, event);
+      state = advanceVerified(id, state, event, events);
       events.push(event);
     } catch {
       issue = { code: "invalid-event", revision: rev };
@@ -291,7 +294,18 @@ function choiceCommand(verb, store, id, opts) {
   const anchor = readCheckpoint(opts.anchor, id);
   // Each of two input backups is capped at one MiB during creation.
   const packet = readDocument(opts.file, 2 * 1024 * 1024 + 8192);
-  const { selected, summary } = verifyChoice(packet, anchor, opts.receipt);
+  const choice = verifyChoice(packet, anchor, opts.receipt);
+  const { selected, summary } = choice;
+  if (verb === "trace-choice" || verb === "attest-choice") {
+    const events = readHistory(store, id);
+    const state = replay(id, events);
+    const data = choiceProvenance(choice, anchor);
+    const trace = traceChoice(choice, events, state, data);
+    if (verb === "trace-choice") return trace;
+    if (!trace.eligible) throw new Error("Current case does not continue the selected branch: " + trace.relation + ".");
+    if (state.head !== opts["expect-head"]) throw new Error("Working head changed. Trace the current journal again.");
+    return appendTransition(store, id, events, verb, opts.actor, data);
+  }
   if (verb === "inspect-choice") return summary;
   publishNew(store, id, selected.events);
   return selected.state;
@@ -301,7 +315,7 @@ export function runDesk(args, outputRoot) {
   const root = resolve(outputRoot), store = join(root, "operator-desk");
   const { verb, id, opts } = parse(args);
   if (verb === "reconcile" || verb === "choose") return forkCommand(verb, id, opts, root);
-  if (verb === "inspect-choice" || verb === "recover-choice") return choiceCommand(verb, store, id, opts);
+  if (["inspect-choice", "recover-choice", "trace-choice", "attest-choice"].includes(verb)) return choiceCommand(verb, store, id, opts);
   if (verb === "queue") return queue(store, opts);
   if (verb === "restore" || verb === "check-backup") return checkOrRestore(verb, store, id, opts);
   if (verb === "salvage") return salvage(store, id, opts);
@@ -324,7 +338,7 @@ export function runDesk(args, outputRoot) {
   if (verb === "checkpoint") return checkpoint(state);
   if (verb === "drift") return assess(root, state);
   if (verb === "audit" || verb === "backup") return {
-    ...(verb === "backup" ? { schema: backupSchema } : {}), id, rev: state.rev, head: state.head, events };
+    ...(verb === "backup" ? { schema: backupSchema(events) } : {}), id, rev: state.rev, head: state.head, events };
   const { actor, rev, ...data } = opts;
   if (rev !== state.rev) throw new Error("Stale revision. Read the case and retry.");
   if (verb === "recommend" || verb === "decide") {
@@ -335,8 +349,18 @@ export function runDesk(args, outputRoot) {
     data.source = binding(root, data.run);
     delete data.run;
   }
+  return appendTransition(store, id, events, verb, actor, data);
+}
+
+function appendTransition(store, id, events, verb, actor, data) {
   const event = makeEvent(id, events, verb, actor, data);
-  const next = replay(id, [...events, event]);
+  const nextEvents = [...events, event];
+  const next = replay(id, nextEvents);
+  // A readable journal must remain portable through the public backup and restore path.
+  if (hasChoiceAttestation(nextEvents)) {
+    const backup = { schema: backupSchema(nextEvents), id, rev: next.rev, head: next.head, events: nextEvents };
+    if (Buffer.byteLength(JSON.stringify(backup) + "\n") > CHILD_JSON_LIMIT) throw new Error("Portable history byte limit reached.");
+  }
   append(store, id, event);
   return next;
 }
@@ -352,7 +376,8 @@ export function deskHelp() {
     "salvage ID --anchor CHECKPOINT --into NEW_OUTPUT_ROOT",
     "reconcile ID --left BACKUP --right BACKUP --anchor CHECKPOINT",
     "choose ID --left BACKUP --right BACKUP --anchor CHECKPOINT --expect PLAN --keep HEAD --actor NAME --reason TEXT --out NEW_FILE",
-    "inspect-choice | recover-choice ID --file PACKET --anchor CHECKPOINT --receipt HASH",
+    "inspect-choice | recover-choice | trace-choice ID --file PACKET --anchor CHECKPOINT --receipt HASH",
+    "attest-choice ID --file PACKET --anchor CHECKPOINT --receipt HASH --expect-head CURRENT_HEAD --actor OWNER",
     "All changes below require ID, --actor NAME and --rev CURRENT.",
     "assign --to NAME                        finding | request --text TEXT",
     "answer --request REQUEST_REV --text TEXT",

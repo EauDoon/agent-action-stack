@@ -1,6 +1,6 @@
 {
   "name": "agent-action-stack",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "private": true,
   "description": "Reference demo: decide with Constitutional Agent Testbench, act with Consequence Rail, prove disputes with MandateBound.",
   "type": "module",
@@ -15,7 +15,7 @@
     "demo:dispute": "node ./bin/aas.mjs demo --fault duplicate",
     "gui": "node ./bin/aas-gui.mjs",
     "gui:smoke": "node ./bin/aas-gui.mjs --smoke-test",
-    "test": "node --test --experimental-test-isolation=none test/gui.test.mjs test/stack.test.mjs test/insights.test.mjs test/desk.test.mjs test/desk-acceptance.test.mjs test/desk-recovery.test.mjs test/desk-reconciliation.test.mjs",
+    "test": "node --test --experimental-test-isolation=none test/gui.test.mjs test/stack.test.mjs test/insights.test.mjs test/desk.test.mjs test/desk-acceptance.test.mjs test/desk-recovery.test.mjs test/desk-reconciliation.test.mjs test/desk-continuity.test.mjs",
     "integration": "node scripts/integration-check.mjs",
     "example:review-handoff": "node examples/review-handoff.mjs",
     "check": "npm test && npm run check:syntax && npm run check:version",

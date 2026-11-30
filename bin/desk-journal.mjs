@@ -14,6 +14,9 @@ const verbs = {
   return: ["reason"],
   reopen: ["reason"],
   rebind: ["source", "reason"],
+  "attest-choice": ["receipt", "plan", "anchor", "anchor_rev", "shared", "shared_rev", "selected", "selected_rev",
+    "alternate", "alternate_rev", "alternate_state", "alternate_outcome", "alternate_actor", "alternate_reason",
+    "chooser", "choice_reason"],
 };
 
 function requireThat(value, message) {
@@ -54,7 +57,45 @@ function source(value) {
     /^[0-9a-f]{64}$/.test(value.sha256) && typeof value.sha256 === "string", "Invalid run binding.");
 }
 
-function reduce(state, event) {
+export function hasChoiceAttestation(events) {
+  return Array.isArray(events) && events.some(event => event?.verb === "attest-choice");
+}
+
+function recordAttestation(state, event, history) {
+  const { data, actor, rev, previous } = event;
+  requireThat(actor === state.owner, "Current owner required.");
+  for (const field of ["receipt", "plan", "anchor", "shared", "selected", "alternate"]) {
+    requireThat(typeof data[field] === "string" && /^[a-f0-9]{64}$/.test(data[field]), "Invalid provenance digest.");
+  }
+  for (const field of ["anchor", "shared", "selected"]) {
+    const revision = data[field + "_rev"];
+    requireThat(Number.isInteger(revision) && revision > 0 && revision < rev &&
+      history[revision - 1].hash === data[field], "Provenance differs from the prior journal.");
+  }
+  requireThat(data.anchor_rev <= data.shared_rev && data.shared_rev < data.selected_rev &&
+    Number.isInteger(data.alternate_rev) && data.alternate_rev > data.shared_rev && data.alternate_rev <= MAX_EVENTS &&
+    data.alternate !== data.selected, "Invalid fork revisions or heads.");
+  const heads = [data.selected, data.alternate].sort();
+  requireThat(data.plan === digest(["agent-action-stack.fork-plan/v1", state.id, data.anchor_rev, data.anchor, ...heads]),
+    "Provenance differs from the fork plan.");
+  requireThat(STATES.includes(data.alternate_state), "Invalid alternate review state.");
+  if (data.alternate_state === "closed") {
+    requireThat(["accept", "decline"].includes(data.alternate_outcome), "Invalid alternate disposition.");
+    identifier(data.alternate_actor);
+    prose(data.alternate_reason);
+  } else {
+    requireThat(data.alternate_outcome === null && data.alternate_actor === null && data.alternate_reason === null,
+      "An open alternate branch cannot have a final disposition.");
+  }
+  identifier(data.chooser);
+  prose(data.choice_reason);
+  const records = state.choice_provenance ?? [];
+  requireThat(!records.some(record => record.receipt === data.receipt), "Choice receipt is already recorded.");
+  records.push({ rev, actor, observed_head: previous, ...data });
+  state.choice_provenance = records;
+}
+
+function reduce(state, event, history) {
   const { verb, actor, data, rev } = event;
   identifier(actor);
   requireThat(typeof verb === "string" && Object.hasOwn(verbs, verb), "Unknown review event.");
@@ -79,7 +120,9 @@ function reduce(state, event) {
     state.recommendation = null;
     state.decision = null;
   };
-  if (verb === "reopen") {
+  if (verb === "attest-choice") {
+    recordAttestation(state, event, history);
+  } else if (verb === "reopen") {
     requireOwner();
     requireThat(state.state === "closed", "Only a closed case can reopen.");
     restartReview();
@@ -138,7 +181,7 @@ export function makeEvent(id, events, verb, actor, data) {
 
 // All entry points use the same arithmetic, hash binding and transition checks.
 // The projection belongs to this replay operation and is advanced in place.
-export function advanceVerified(id, state, event) {
+export function advanceVerified(id, state, event, history) {
   const revision = (state?.rev ?? 0) + 1;
   requireThat(revision <= MAX_EVENTS, "Journal exceeds its event budget.");
   exactFields(event, ["id", "rev", "previous", "time", "verb", "actor", "data", "hash"]);
@@ -146,7 +189,7 @@ export function advanceVerified(id, state, event) {
   requireThat(event.id === id && event.rev === revision && event.previous === (state?.head ?? null) &&
     typeof event.time === "string" && new Date(event.time).toISOString() === event.time &&
     digest(body) === hash, "Invalid journal identity, revision, date or hash chain.");
-  return Object.assign(reduce(state, event), { rev: revision, head: hash });
+  return Object.assign(reduce(state, event, history), { rev: revision, head: hash });
 }
 
 export function replay(id, events) {
@@ -154,6 +197,6 @@ export function replay(id, events) {
   requireThat(Array.isArray(events) && events.length >= 1 && events.length <= MAX_EVENTS,
     "Journal must contain 1–256 events.");
   let state = null;
-  for (const event of events) state = advanceVerified(id, state, event);
+  for (const event of events) state = advanceVerified(id, state, event, events);
   return state;
 }
