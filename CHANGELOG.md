@@ -6,6 +6,13 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-11-30
+
+### Added
+
+- Operators can retain a detached case checkpoint, compare a backup or local journal against it, require that checkpoint during restore, and recover a verified prefix from a damaged journal into a separate store.
+- Journal diagnostics locate the first missing or invalid event and distinguish a structurally consistent shorter history from a match against a retained checkpoint.
+
 ## [2.0.0] - 2026-11-30
 
 ### Security
@@ -414,7 +421,8 @@ Requires Node.js 20+ and Python 3.11+.
 - A refund policy fixture with passing and failing responses, and a
   bootstrap script that clones the three public components into `deps/`.
 
-[Unreleased]: https://github.com/EauDoon/agent-action-stack/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/EauDoon/agent-action-stack/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/EauDoon/agent-action-stack/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/EauDoon/agent-action-stack/compare/v0.3.0...v2.0.0
 [0.3.0]: https://github.com/EauDoon/agent-action-stack/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/EauDoon/agent-action-stack/compare/v0.1.0...v0.2.0

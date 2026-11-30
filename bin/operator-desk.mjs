@@ -1,14 +1,17 @@
 import { constants, closeSync, fsyncSync, linkSync, lstatSync, mkdirSync, mkdtempSync,
   openSync, readdirSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { exportRunBundle, isValidRunId, readBoundedCaseJson, UsageError } from "./aas.mjs";
-import { digest, identifier, makeEvent, MAX_EVENTS, portableId, PRIORITIES, replay, STATES } from "./desk-journal.mjs";
+import { advanceVerified, digest, identifier, makeEvent, MAX_EVENTS, portableId, PRIORITIES, replay, STATES } from "./desk-journal.mjs";
 
 const backupSchema = "agent-action-stack.operator-history/v1";
+const checkpointSchema = "agent-action-stack.operator-checkpoint/v1";
+const pendingFile = /^\.pending-[a-f0-9-]{36}$/;
 const fields = {
   intake: ["actor", "title", "priority?", "run?"], queue: ["owner?", "state?", "priority?", "after?", "limit?"],
-  show: [], audit: [], backup: [], drift: [], restore: ["file"],
+  show: [], audit: [], backup: [], drift: [], restore: ["file", "anchor?", "allow-extension?"],
+  checkpoint: [], diagnose: ["anchor?"], "check-backup": ["file", "anchor", "allow-extension?"], salvage: ["anchor", "into"],
   assign: ["actor", "rev", "to"], finding: ["actor", "rev", "text"], request: ["actor", "rev", "text"],
   answer: ["actor", "rev", "request", "text"], recommend: ["actor", "rev", "outcome", "reason"],
   decide: ["actor", "rev", "reason"], return: ["actor", "rev", "reason"], reopen: ["actor", "rev", "reason"],
@@ -25,14 +28,19 @@ function parse(args) {
     if (tokens[i] === "--json" && !json) { json = true; continue; }
     const key = tokens[i].slice(2);
     if (!tokens[i].startsWith("--") || !fields[verb].some(field => field.replace("?", "") === key) ||
-      Object.hasOwn(opts, key) || !tokens[i + 1] || tokens[i + 1].startsWith("--")) {
+      Object.hasOwn(opts, key)) {
       throw new UsageError("Invalid, repeated or missing desk option.");
     }
-    opts[key] = tokens[++i];
+    if (key === "allow-extension") opts[key] = true;
+    else {
+      if (!tokens[i + 1] || tokens[i + 1].startsWith("--")) throw new UsageError("Missing value for --" + key);
+      opts[key] = tokens[++i];
+    }
   }
   for (const field of fields[verb]) {
     if (!field.endsWith("?") && !Object.hasOwn(opts, field)) throw new UsageError("Required option --" + field);
   }
+  if (opts["allow-extension"] && !opts.anchor) throw new UsageError("--allow-extension requires --anchor.");
   for (const key of ["rev", "limit", "request"]) {
     if (Object.hasOwn(opts, key)) {
       if (!/^[1-9][0-9]{0,2}$/.test(opts[key])) throw new UsageError("Expected a positive integer for --" + key);
@@ -62,7 +70,7 @@ const eventFile = rev => String(rev).padStart(3, "0") + ".json";
 function readHistory(store, id) {
   const dir = join(store, id);
   directory(dir);
-  const files = readdirSync(dir).filter(name => !/^\.pending-[a-f0-9-]{36}$/.test(name)).sort();
+  const files = readdirSync(dir).filter(name => !pendingFile.test(name)).sort();
   if (!files.length || files.length > MAX_EVENTS || files.some((name, index) => name !== eventFile(index + 1))) {
     throw new Error("Case history is incomplete or exceeds its event budget.");
   }
@@ -152,15 +160,101 @@ function queue(store, opts) {
   return { cases, unavailable, scanned: page.length, next_cursor: ids.length > limit ? page.at(-1) : null };
 }
 
-function restore(store, id, file) {
+function readDocument(file, limit) {
   const path = resolve(file);
   directory(dirname(path));
-  const doc = readBoundedCaseJson(path);
+  return readBoundedCaseJson(path, limit);
+}
+
+function checkpoint(state) {
+  return { schema: checkpointSchema, id: state.id, rev: state.rev, head: state.head };
+}
+
+function readCheckpoint(file, id) {
+  const doc = readDocument(file, 2048);
+  if (!doc || Object.keys(doc).sort().join(",") !== "head,id,rev,schema" ||
+    doc.schema !== checkpointSchema || doc.id !== id || !Number.isInteger(doc.rev) ||
+    doc.rev < 1 || doc.rev > MAX_EVENTS || typeof doc.head !== "string" || !/^[a-f0-9]{64}$/.test(doc.head)) {
+    throw new Error("Invalid checkpoint or case identity.");
+  }
+  return doc;
+}
+
+function loadBackup(id, file) {
+  const doc = readDocument(file);
   if (!doc || Object.keys(doc).sort().join(",") !== "events,head,id,rev,schema" ||
     doc.schema !== backupSchema || doc.id !== id) throw new Error("Invalid backup envelope or identity.");
   const state = replay(id, doc.events);
   if (doc.rev !== state.rev || doc.head !== state.head) throw new Error("Backup head differs from its history.");
-  publishNew(store, id, doc.events);
+  return { events: doc.events, state };
+}
+
+function comparePrefix(anchor, events) {
+  if (events.length < anchor.rev) return "shorter";
+  if (events[anchor.rev - 1].hash !== anchor.head) return "divergent";
+  return events.length === anchor.rev ? "exact" : "extension";
+}
+
+function checkOrRestore(verb, store, id, opts) {
+  const backup = loadBackup(id, opts.file);
+  if (opts.anchor) {
+    const anchor = readCheckpoint(opts.anchor, id);
+    const relation = comparePrefix(anchor, backup.events);
+    const eligible = relation === "exact" || (relation === "extension" && Boolean(opts["allow-extension"]));
+    const report = { anchor, candidate: checkpoint(backup.state), relation, eligible };
+    if (verb === "check-backup") return report;
+    if (!report.eligible) throw new Error("Recovery refused: backup is " + report.relation + " relative to checkpoint.");
+  }
+  publishNew(store, id, backup.events);
+  return backup.state;
+}
+
+// Inspect a contiguous prefix without taking anything from a damaged suffix.
+// For salvage, reaching the requested revision is sufficient. All copied
+// events are the same parsed objects that passed replay and the anchor check.
+function scanPrefix(store, id, through = null) {
+  const dir = join(store, id);
+  directory(dir);
+  const names = readdirSync(dir).filter(name => !pendingFile.test(name));
+  const files = new Set(names.filter(name => /^[0-9]{3}\.json$/.test(name) &&
+    Number.parseInt(name, 10) >= 1 && Number.parseInt(name, 10) <= MAX_EVENTS));
+  let state = null, issue = null;
+  const events = [];
+  const stop = through ?? Math.min(files.size, MAX_EVENTS);
+  for (let rev = 1; rev <= stop; rev++) {
+    const name = eventFile(rev);
+    if (!files.has(name)) { issue = { code: "missing-event", revision: rev }; break; }
+    try {
+      const event = readBoundedCaseJson(join(dir, name), 8192);
+      state = advanceVerified(id, state, event);
+      events.push(event);
+    } catch {
+      issue = { code: "invalid-event", revision: rev };
+      break;
+    }
+  }
+  if (through === null && !issue) {
+    if (!events.length) issue = { code: "missing-event", revision: 1 };
+    else if (names.length !== files.size) issue = { code: "unexpected-entry", revision: null };
+  }
+  return { state, events, issue };
+}
+
+function containsPath(parent, child) {
+  const path = relative(parent, child);
+  return path === "" || (!isAbsolute(path) && path !== ".." && !path.startsWith(".." + sep));
+}
+
+function salvage(store, id, opts) {
+  const sourceRoot = dirname(store), destinationRoot = resolve(opts.into);
+  if (containsPath(sourceRoot, destinationRoot) || containsPath(destinationRoot, sourceRoot)) {
+    throw new Error("Source and destination output roots must be separate.");
+  }
+  const anchor = readCheckpoint(opts.anchor, id);
+  const { state, events, issue } = scanPrefix(store, id, anchor.rev);
+  if (issue) throw new Error("Pinned prefix unavailable at revision " + issue.revision + " (" + issue.code + ").");
+  if (state.head !== anchor.head) throw new Error("Pinned prefix differs from the checkpoint.");
+  publishNew(join(destinationRoot, "operator-desk"), id, events);
   return state;
 }
 
@@ -168,7 +262,14 @@ export function runDesk(args, outputRoot) {
   const root = resolve(outputRoot), store = join(root, "operator-desk");
   const { verb, id, opts } = parse(args);
   if (verb === "queue") return queue(store, opts);
-  if (verb === "restore") return restore(store, id, opts.file);
+  if (verb === "restore" || verb === "check-backup") return checkOrRestore(verb, store, id, opts);
+  if (verb === "salvage") return salvage(store, id, opts);
+  if (verb === "diagnose") {
+    const { state, events, issue } = scanPrefix(store, id);
+    const report = { id, healthy: issue === null, prefix: state ? checkpoint(state) : null, issue };
+    if (opts.anchor) report.checkpoint_relation = comparePrefix(readCheckpoint(opts.anchor, id), events);
+    return report;
+  }
   if (verb === "intake") {
     const event = makeEvent(id, [], verb, opts.actor, { title: opts.title, priority: opts.priority ?? "normal",
       source: opts.run ? binding(root, opts.run) : null });
@@ -179,6 +280,7 @@ export function runDesk(args, outputRoot) {
   const events = readHistory(store, id);
   const state = replay(id, events);
   if (verb === "show") return state;
+  if (verb === "checkpoint") return checkpoint(state);
   if (verb === "drift") return assess(root, state);
   if (verb === "audit" || verb === "backup") return {
     ...(verb === "backup" ? { schema: backupSchema } : {}), id, rev: state.rev, head: state.head, events };
@@ -203,7 +305,10 @@ export function deskHelp() {
     "aas desk <command> [case-id] [--root output-dir] [--json]",
     "intake ID --actor NAME --title TEXT [--priority high|normal|low] [--run RUN]",
     "queue [--owner NAME] [--state review|recommended|closed] [--priority P] [--after ID] [--limit 1..50]",
-    "show | audit | drift | backup ID       restore ID --file BACKUP",
+    "show | audit | drift | backup | checkpoint ID     diagnose ID [--anchor CHECKPOINT]",
+    "check-backup ID --file BACKUP --anchor CHECKPOINT [--allow-extension]",
+    "restore ID --file BACKUP [--anchor CHECKPOINT [--allow-extension]]",
+    "salvage ID --anchor CHECKPOINT --into NEW_OUTPUT_ROOT",
     "All changes below require ID, --actor NAME and --rev CURRENT.",
     "assign --to NAME                        finding | request --text TEXT",
     "answer --request REQUEST_REV --text TEXT",
