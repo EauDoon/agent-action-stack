@@ -349,6 +349,7 @@ Usage:
   aas inspect <run-id> [--root output-dir] [--json|--markdown]
   aas runs [--root output-dir] [--json]
   aas insights [--root output-dir] [--before run-id] [--limit 1..50] [--require-readable] [--json]
+  aas desk help
   aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--search text] [--json]
   aas compare <run-id> <run-id> [--root output-dir] [--json|--markdown]
   aas prune --keep <n> [--root output-dir] [--dry-run] [--json]
@@ -1231,20 +1232,20 @@ function safeBundleFile(bundleDir, value, label) {
  * the manifest references. Shared by the GUI download and `aas export`, so
  * both produce the identical portable document.
  */
-function readBoundedCaseJson(path) {
+export function readBoundedCaseJson(path, limit = CHILD_JSON_LIMIT) {
   if (lstatSync(dirname(path)).isSymbolicLink() || lstatSync(path).isSymbolicLink()) throw new Error("Case files must not be symbolic links.");
   const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK | (constants.O_NOFOLLOW ?? 0));
   try {
     const stat = fstatSync(fd);
-    if (!stat.isFile() || stat.size > CHILD_JSON_LIMIT) throw new Error("Case file exceeds the byte limit or is not a regular file.");
-    const buffer = Buffer.alloc(CHILD_JSON_LIMIT + 1);
+    if (!stat.isFile() || stat.size > limit) throw new Error("Case file exceeds the byte limit or is not a regular file.");
+    const buffer = Buffer.alloc(limit + 1);
     let size = 0;
     while (size < buffer.length) {
       const read = readSync(fd, buffer, size, buffer.length - size, null);
       if (read === 0) break;
       size += read;
     }
-    if (size > CHILD_JSON_LIMIT) throw new Error("Case file exceeds the byte limit.");
+    if (size > limit) throw new Error("Case file exceeds the byte limit.");
     const decoded = new TextDecoder("utf-8", { fatal: true }).decode(buffer.subarray(0, size));
     try { return JSON.parse(decoded); }
     catch { throw new Error("Case file contains invalid JSON."); }
@@ -2814,6 +2815,23 @@ export async function main(argv = process.argv.slice(2), options = {}) {
     } catch (error) {
       const usage = error instanceof UsageError;
       writeCliError(error, { asJson, usage }); process.exitCode = usage ? 2 : 1;
+    }
+    return;
+  }
+  if (command === "desk") {
+    try {
+      const { runDesk, deskHelp } = await import("./operator-desk.mjs");
+      const { args, outputRoot } = parseRootArgs(argv.slice(1));
+      if (args.length === 1 && ["help", "--help", "-h"].includes(args[0])) {
+        process.stdout.write(deskHelp() + "\n");
+      } else {
+        process.stdout.write(JSON.stringify(runDesk(args, outputRoot)) + "\n");
+      }
+      process.exitCode = 0;
+    } catch (error) {
+      const usage = error instanceof UsageError;
+      writeCliError(error, { asJson: true, usage });
+      process.exitCode = usage ? 2 : 1;
     }
     return;
   }
