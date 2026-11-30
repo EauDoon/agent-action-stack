@@ -111,3 +111,39 @@ node bin/aas.mjs desk audit invoice-17 --root recovered
 ```
 
 Replace `RECEIPT` with the independently held digest from the decision. Inspection and recovery replay both journals, check the common checkpoint, bind the plan to both heads and verify the retained receipt. Recovery requires an unused destination case ID. It reproduces the selected journal exactly, including its original decisions. The alternate journal and operator rationale stay in the portable packet. Retain that packet for later review. Source run artifacts still require separate backup. Operator labels and unsigned receipts rely on the same local trust boundary as the 2.1 desk.
+
+### Trace and attest continued work in 2.3
+
+A choice receipt identifies a historical selection. The team receiving a working directory still needs to establish which branch continued there. Two operators can reopen opposing closed cases and arrive at the same revision count with different histories.
+
+```sh
+node bin/aas.mjs desk trace-choice invoice-17 --root working --file invoice-17.choice.json --anchor trusted-invoice-17.json --receipt RECEIPT
+```
+
+Use the independently retained receipt in place of `RECEIPT`. Trace validates the packet, replays the working journal, and compares event hashes in revision order with **both** archived histories. The report gives the working head, its owner and disposition, both archived heads, the number of matching revisions on each side, and any matching handoff record. The `eligible` field and exit code describe lineage. An eligible trace exits zero, including when the case has already been attested or is full. Other classifiable histories exit one. Missing, corrupt and unverifiable inputs fail without creating a case.
+
+| Relationship | Meaning |
+| --- | --- |
+| `selected`, `selected-extension` | All selected events agree. The working journal ends at that tip or includes later events. |
+| `alternate`, `alternate-extension` | All alternate events agree, with or without later events. |
+| `shared-prefix` | All working events belong to the prefix shared by both archives. |
+| `selected-prefix`, `alternate-prefix` | The working journal follows only that side beyond the split and stops before its recorded tip. |
+| `divergent` | The journal leaves both paths before reaching either archived tip. |
+
+For a handoff, read the reported decision and observed head. If a 2.2 reader will need this state, save a backup **before attesting**. Replace `HEAD` with the working head from this trace. The current owner supplies their local actor label.
+
+```sh
+node bin/aas.mjs desk backup invoice-17 --root working > invoice-17.pre-attestation.json
+node bin/aas.mjs desk attest-choice invoice-17 --root working --file invoice-17.choice.json --anchor trusted-invoice-17.json --receipt RECEIPT --expect-head HEAD --actor mira
+node bin/aas.mjs desk audit invoice-17 --root working
+```
+
+The attestation names the observed head, both branch heads, the checkpoint and fork point, the choice receipt, the original chooser and reason, and any alternate final disposition with its actor and reason. The case's original review state and disposition stay intact. The journal only accepts an owner attestation for the selected lineage and records each receipt once. If the tip changes after inspection, trace again. Concurrent writers compete for one revision. After a lost response, inspect `attested_rev` before retrying. The 256-event case limit and portable backup byte limit still apply.
+
+A standalone restored journal carries the operator's recorded assertions. Supplying the independently retained packet, checkpoint and receipt to `trace-choice` checks those assertions against the packet. This workflow validates the working directory named by `--root`; it cannot discover later changes in other copies. Operator labels rely on local filesystem access. A person who can replace both trusted pins and the journals controls the evidence.
+
+#### Compatibility and reproduction
+
+2.3 reads the 2.0–2.2 journal and packet formats. Trace is read-only. A case first acquires the new event format when its owner successfully attests. Backups of attested cases use `operator-history/v2`, and choices containing any such journal use `operator-choice/v2`. Histories and choices without attestations continue to use v1. Keep attested stores on 2.3 or later. A 2.2 CLI rejects an attested case on replay and cannot restore the v2 envelope. To supply a 2.2 reader, restore the saved **v1 pre-attestation backup** under an unused case ID of the same name in a separate output root. That copy ends before the new provenance record. A retained 2.2 choice packet can also recover its archived selected tip; that tip may predate later local work.
+
+Run `node --test test/desk-continuity.test.mjs test/desk.test.mjs` from this checkout to reproduce the continuity and limit checks. The independent test computes SHA-256 hashes from numbered event files and the choice packet, stops both branch continuations at the same revision and checks that only the selected lineage can be attested. It also exercises a changed working head, simultaneous writers, and recovery in a fresh process. The desk suite covers a full 256-event case, an inconsistent imported provenance claim, and a later choice packet containing a previous attestation.

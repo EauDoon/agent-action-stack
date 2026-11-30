@@ -196,3 +196,64 @@ test("a fork of open reviews surfaces conflicting findings and answers to alread
   }
   assert.equal(cli("show", "alpha").rev, 4);
 });
+
+test("attestation at the journal limit refuses cleanly, and replay binds provenance to actual prior events", t => {
+  const { root, cli } = setup(t);
+  const save = (name, doc) => {
+    const path = join(root, name);
+    writeFileSync(path, JSON.stringify(doc));
+    return path;
+  };
+  cli(...intake);
+  const anchor = save("pin.json", cli("checkpoint", "alpha"));
+  const start = save("start.json", cli("backup", "alpha"));
+  const other = (...args) => runDesk(args, join(root, "alternative"));
+  other("restore", "alpha", "--file", start);
+  cli(...change("finding", 1, "--text", "Original receipt matches"));
+  other(...change("finding", 1, "--text", "Original receipt differs"));
+  const leftBackup = cli("backup", "alpha");
+  const left = save("left.json", leftBackup);
+  const right = save("right.json", other("backup", "alpha"));
+  const pair = ["--left", left, "--right", right, "--anchor", anchor];
+  const plan = cli("reconcile", "alpha", ...pair);
+  const path = join(root, "packet.json");
+  const { receipt } = cli("choose", "alpha", ...pair, "--expect", plan.plan, "--keep", leftBackup.head,
+    "--actor", "mira", "--reason", "Original receipt inspected", "--out", path);
+  const pins = ["--file", path, "--receipt", receipt, "--anchor", anchor];
+  const historical = leftBackup.events.slice();
+  while (historical.length < 256) historical.push(makeEvent("alpha", historical, "finding", "anne", { text: "Further observation" }));
+  const fullHead = historical.at(-1).hash;
+  const fullFile = save("full.json", { ...leftBackup, events: historical, rev: historical.length, head: fullHead });
+  const capped = (...args) => runDesk(args, join(root, "full"));
+  capped("restore", "alpha", "--file", fullFile);
+  assert.equal(capped("trace-choice", "alpha", ...pins).relation, "selected-extension");
+  assert.throws(() => capped("attest-choice", "alpha", ...pins, "--expect-head", fullHead, "--actor", "anne"), /256 events/);
+  assert.deepEqual(capped("audit", "alpha").events, historical);
+  cli("attest-choice", "alpha", ...pins, "--expect-head", leftBackup.head, "--actor", "anne");
+  const attested = cli("backup", "alpha");
+  assert.equal(attested.schema, "agent-action-stack.operator-history/v2");
+  assert.equal(leftBackup.schema, "agent-action-stack.operator-history/v1");
+  const marker = attested.events.at(-1);
+  const claimedOther = makeEvent("alpha", leftBackup.events, marker.verb, marker.actor,
+    { ...marker.data, selected: marker.data.alternate });
+  assert.throws(() => replay("alpha", [...leftBackup.events, claimedOther]), /prior journal/);
+  const changedReason = makeEvent("alpha", leftBackup.events, marker.verb, marker.actor,
+    { ...marker.data, choice_reason: "Different importer assertion" });
+  const conflictFile = save("consistent-but-unverified.json", { ...attested, head: changedReason.hash, events: [...leftBackup.events, changedReason] });
+  const conflict = (...args) => runDesk(args, join(root, "conflict"));
+  conflict("restore", "alpha", "--file", conflictFile);
+  assert.throws(() => conflict("trace-choice", "alpha", ...pins), /conflicts with the independently pinned choice/);
+
+  // A later fork can itself include prior attestations, and each level remains replayable.
+  const newer = save("newer.json", attested);
+  const laterPair = ["--left", newer, "--right", right, "--anchor", anchor];
+  const laterPlan = cli("reconcile", "alpha", ...laterPair);
+  const newerPacket = join(root, "new-choice.json");
+  const laterChoice = cli("choose", "alpha", ...laterPair, "--expect", laterPlan.plan, "--keep", attested.head,
+    "--actor", "mira", "--reason", "Rechecked the continued review", "--out", newerPacket);
+  const laterPins = ["--file", newerPacket, "--anchor", anchor, "--receipt", laterChoice.receipt];
+  assert.equal(cli("inspect-choice", "alpha", ...laterPins).keep, attested.head);
+  const recover = (...args) => runDesk(args, join(root, "recovered"));
+  assert.equal(recover("recover-choice", "alpha", ...laterPins).head, attested.head);
+  assert.equal(recover("trace-choice", "alpha", ...pins).attested_rev, 3);
+});
