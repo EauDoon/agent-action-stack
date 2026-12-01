@@ -12,6 +12,8 @@ const verbs = {
   recommend: ["outcome", "reason"],
   decide: ["reason"],
   return: ["reason"],
+  "request-changes": ["reason", "items"],
+  "address-change": ["return", "item", "text"],
   reopen: ["reason"],
   rebind: ["source", "reason"],
   "attest-choice": ["receipt", "plan", "anchor", "anchor_rev", "shared", "shared_rev", "selected", "selected_rev",
@@ -59,6 +61,27 @@ function source(value) {
 
 export function hasChoiceAttestation(events) {
   return Array.isArray(events) && events.some(event => event?.verb === "attest-choice");
+}
+
+export function historyVersion(events) {
+  if (!Array.isArray(events)) return 1;
+  if (events.some(event => event?.verb === "request-changes" || event?.verb === "address-change")) return 3;
+  return hasChoiceAttestation(events) ? 2 : 1;
+}
+
+export function openChangeCount(state) {
+  return (state.change_rounds ?? []).reduce((total, round) =>
+    total + round.items.filter(item => item.answer === null).length, 0);
+}
+
+function recordChangeRequest(state, event) {
+  const { items, reason } = event.data;
+  requireThat(Array.isArray(items) && items.length >= 1 && items.length <= 8 &&
+    new Set(items).size === items.length, "Provide 1–8 distinct review items.");
+  requireThat(event.rev + items.length + 3 <= MAX_EVENTS, "Insufficient revisions to answer, review and decide.");
+  const round = { rev: event.rev, actor: event.actor, reason, recommendation: state.recommendation,
+    items: items.map((text, index) => ({ number: index + 1, text: prose(text, 160), answer: null })) };
+  (state.change_rounds ??= []).push(round);
 }
 
 function recordAttestation(state, event, history) {
@@ -126,11 +149,13 @@ function reduce(state, event, history) {
     requireOwner();
     requireThat(state.state === "closed", "Only a closed case can reopen.");
     restartReview();
-  } else if (verb === "decide" || verb === "return") {
+  } else if (verb === "decide" || verb === "return" || verb === "request-changes") {
     requireThat(state.state === "recommended", "A pending recommendation is required.");
     requireIndependent();
-    if (verb === "return") restartReview();
-    else {
+    if (verb !== "decide") {
+      if (verb === "request-changes") recordChangeRequest(state, event);
+      restartReview();
+    } else {
       state.state = "closed";
       state.decision = { outcome: state.recommendation.outcome, actor, reason: data.reason, rev };
     }
@@ -155,6 +180,13 @@ function reduce(state, event, history) {
         request.answer = { rev, actor, text: data.text };
         break;
       }
+      case "address-change": {
+        const round = state.change_rounds?.find(row => row.rev === data.return);
+        const item = round?.items.find(row => row.number === data.item);
+        requireThat(item && item.answer === null, "Choose an unanswered item from its return revision.");
+        item.answer = { rev, actor, text: data.text };
+        break;
+      }
       case "rebind":
         source(data.source);
         requireThat(state.source?.run !== data.source.run || state.source?.sha256 !== data.source.sha256, "Evidence binding is unchanged.");
@@ -165,6 +197,7 @@ function reduce(state, event, history) {
         requireThat(["accept", "decline"].includes(data.outcome), "Invalid disposition.");
         requireThat(state.findings.some(item => item.rev > state.review_start), "A current review finding is required.");
         requireThat(state.requests.every(item => item.answer), "Resolve open information requests first.");
+        requireThat(openChangeCount(state) === 0, "Address every outstanding reviewer change first.");
         state.recommendation = { outcome: data.outcome, actor, reason: data.reason, rev };
         state.state = "recommended";
         break;
@@ -185,6 +218,9 @@ export function advanceVerified(id, state, event, history) {
   const revision = (state?.rev ?? 0) + 1;
   requireThat(revision <= MAX_EVENTS, "Journal exceeds its event budget.");
   exactFields(event, ["id", "rev", "previous", "time", "verb", "actor", "data", "hash"]);
+  if (event.verb === "request-changes" || event.verb === "address-change") {
+    requireThat(Buffer.byteLength(JSON.stringify(event)) + 1 <= 8192, "Review event exceeds the journal file limit.");
+  }
   const { hash, ...body } = event;
   requireThat(event.id === id && event.rev === revision && event.previous === (state?.head ?? null) &&
     typeof event.time === "string" && new Date(event.time).toISOString() === event.time &&

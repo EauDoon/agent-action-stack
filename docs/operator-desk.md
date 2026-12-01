@@ -219,3 +219,31 @@ Apply repeats the comparison. A different case head, changed source, unavailable
 A 2.5 reader can audit, back up, transfer or continue the corrected case. Keep the original export if a later transfer needs both versions. Existing direct `rebind` remains available for attaching an initial source or accepting current evidence without a comparison. The journal records the resulting binding and does not distinguish which command made it. Operators who need a record of the exact comparison can retain the JSON preview with the case checkpoint. Actor labels and plan hashes rely on local filesystem trust.
 
 Run `node --test test/desk-rebind-review.test.mjs test/desk.test.mjs` to exercise the correction workflow.
+
+### Return a recommendation with required changes in 2.7
+
+Use `request-changes` when the owner needs to answer specific questions before resubmitting a recommendation. An operator other than the current owner supplies a reason and one to eight distinct items of up to 160 UTF-16 code units each. The complete list and the recommendation under review are recorded together in one journal revision. The existing `return` command remains available for a narrative return.
+
+For a case whose owner Anne proposed acceptance at revision 3, Mira can return it with two requirements. Replace the revisions in the example if other operators have updated the case.
+
+```sh
+node bin/aas.mjs desk request-changes invoice-17 --actor mira --rev 3 --reason "The amounts are still disputed" --item "Identify the duplicate line" --item "Give both receipt identifiers"
+node bin/aas.mjs desk changes invoice-17
+node bin/aas.mjs desk address-change invoice-17 --actor anne --rev 4 --return 4 --item 1 --text "Line 3 repeats line 2"
+node bin/aas.mjs desk address-change invoice-17 --actor anne --rev 5 --return 4 --item 2 --text "The receipts are 17A and 17B"
+node bin/aas.mjs desk finding invoice-17 --actor anne --rev 6 --text "Both receipts describe one delivery"
+node bin/aas.mjs desk recommend invoice-17 --actor anne --rev 7 --outcome decline --reason "Line 3 duplicates the charge"
+node bin/aas.mjs desk decide invoice-17 --actor mira --rev 8 --reason "Compared the two receipts and the revised finding"
+```
+
+`--return` identifies the revision that opened the itemized review. `--item` identifies an item starting at 1 within that return. `changes` shows the original recommendation, reviewer label and reason for each round, each answer and its author, and the outstanding item count. The queue reports `open_change_items` for cases that have used the workflow. For an outdated revision or lost response, read the worklist before retrying. Each item accepts one answer. The reviewer can open another round if an answer is inadequate. The desk records what operators said and leaves assessment of those answers to the reviewer.
+
+Changing owners or rebinding evidence preserves outstanding and answered items. A new recommendation requires all answers, a fresh finding for the current review cycle, resolved ordinary information requests and eligible evidence. A different operator label must still sign off. Labels rely on local access to the store. Before accepting an itemized return, the desk checks that its 256-event budget can fit its answers, a finding, a recommendation and a decision. Additional work can consume that space. The journal also enforces an 8 KiB maximum per new event.
+
+#### Read an itemized case after transfer or downgrade
+
+A 2.7 reader can use existing journals, backups, choices and handoffs. On the first itemized return, the working journal gains an event that 2.6 cannot replay. Backups of such histories use `operator-history/v3`. Choices use `operator-choice/v3` if either branch carries an itemized event. Handoffs preserve these nested formats. Receiving operators need 2.7 for itemized cases, including partially answered rounds. Restore in a fresh output directory and use `desk changes` there to pick up the unanswered items.
+
+If a 2.6 operator will need a copy, save a backup and a checkpoint **before the first itemized return**. Restore that backup with its checkpoint into a separate 2.6 output root. To retain run evidence with it, save a run-inclusive 2.6 handoff at that same checkpoint. The earlier copy ends at the recorded revision. Ordinary narrative returns and cases with no itemized events retain their prior formats.
+
+Run `node --test test/desk-change-requests.test.mjs test/desk.test.mjs` to reproduce the independent journal checks and review-cycle boundaries.

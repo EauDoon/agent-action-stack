@@ -3,7 +3,7 @@ import { constants, closeSync, fsyncSync, linkSync, lstatSync, mkdirSync, mkdtem
 import { randomUUID } from "node:crypto";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { CHILD_JSON_LIMIT, exportRunBundle, isValidRunId, readBoundedCaseJson, UsageError } from "./aas.mjs";
-import { advanceVerified, digest, hasChoiceAttestation, identifier, makeEvent, MAX_EVENTS, portableId, PRIORITIES, replay, STATES } from "./desk-journal.mjs";
+import { advanceVerified, digest, historyVersion, openChangeCount, identifier, makeEvent, MAX_EVENTS, portableId, PRIORITIES, replay, STATES } from "./desk-journal.mjs";
 
 import { reviewRebind } from "./desk-rebind-review.mjs";
 import { referencedRuns, runDocuments, RUN_HANDOFF_SCHEMA } from "./desk-run-handoff.mjs";
@@ -11,7 +11,7 @@ import { collectEvidence, HANDOFF_BYTES, HANDOFF_SCHEMA, makeArchive, PACKET_BYT
 import { choiceProvenance, compareHistories, makeChoice, traceChoice, verifyChoice } from "./desk-reconciliation.mjs";
 
 function backupSchema(events) {
-  return hasChoiceAttestation(events) ? "agent-action-stack.operator-history/v2" : "agent-action-stack.operator-history/v1";
+  return "agent-action-stack.operator-history/v" + historyVersion(events);
 }
 const checkpointSchema = "agent-action-stack.operator-checkpoint/v1";
 const pendingFile = /^\.pending-[a-f0-9-]{36}$/;
@@ -29,6 +29,8 @@ const fields = {
   assign: ["actor", "rev", "to"], finding: ["actor", "rev", "text"], request: ["actor", "rev", "text"],
   answer: ["actor", "rev", "request", "text"], recommend: ["actor", "rev", "outcome", "reason"],
   decide: ["actor", "rev", "reason"], return: ["actor", "rev", "reason"], reopen: ["actor", "rev", "reason"],
+  changes: [], "request-changes": ["actor", "rev", "reason", "item"],
+  "address-change": ["actor", "rev", "return", "item", "text"],
   rebind: ["actor", "rev", "run", "reason"],
   "review-rebind": ["run", "baseline?"], "apply-rebind": ["run", "baseline?", "expect", "actor", "reason"],
 };
@@ -42,14 +44,17 @@ function parse(args) {
   for (let i = 0; i < tokens.length; i++) {
     if (tokens[i] === "--json" && !json) { json = true; continue; }
     const key = tokens[i].slice(2);
+    const repeatItem = verb === "request-changes" && key === "item";
     if (!tokens[i].startsWith("--") || !fields[verb].some(field => field.replace("?", "") === key) ||
-      Object.hasOwn(opts, key)) {
+      (Object.hasOwn(opts, key) && !repeatItem)) {
       throw new UsageError("Invalid, repeated or missing desk option.");
     }
     if (["allow-extension", "include-runs", "require-runs"].includes(key)) opts[key] = true;
     else {
       if (!tokens[i + 1] || tokens[i + 1].startsWith("--")) throw new UsageError("Missing value for --" + key);
-      opts[key] = tokens[++i];
+      const value = tokens[++i];
+      if (repeatItem) (opts.item ??= []).push(value);
+      else opts[key] = value;
     }
   }
   for (const field of fields[verb]) {
@@ -57,7 +62,9 @@ function parse(args) {
   }
   if (opts["allow-extension"] && !opts.anchor) throw new UsageError("--allow-extension requires --anchor.");
   if (opts["run-bundles"] && !opts["include-runs"]) throw new UsageError("--run-bundles requires --include-runs.");
-  for (const key of ["rev", "limit", "request"]) {
+  const numbers = ["rev", "limit", "request", "return"];
+  if (verb === "address-change") numbers.push("item");
+  for (const key of numbers) {
     if (Object.hasOwn(opts, key)) {
       if (!/^[1-9][0-9]{0,2}$/.test(opts[key])) throw new UsageError("Expected a positive integer for --" + key);
       opts[key] = Number(opts[key]);
@@ -209,9 +216,11 @@ function queue(store, opts) {
   for (const id of page) {
     try {
       identifier(id);
-      const { owner, state, title, priority, rev, requests } = replay(id, readHistory(store, id));
+      const reviewed = replay(id, readHistory(store, id));
+      const { owner, state, title, priority, rev, requests } = reviewed;
       if ((!opts.owner || owner === opts.owner) && (!opts.priority || priority === opts.priority) &&
         (!opts.state || opts.state === state)) cases.push({ id, owner, state, title, priority, rev,
+        ...(reviewed.change_rounds ? { open_change_items: openChangeCount(reviewed) } : {}),
         open_requests: requests.filter(request => !request.answer).length });
     } catch { unavailable.push(id); }
   }
@@ -507,6 +516,8 @@ export function runDesk(args, outputRoot) {
   const state = replay(id, events);
   if (verb === "review-rebind" || verb === "apply-rebind") return rebindReviewCommand(verb, root, store, events, state, opts);
   if (verb === "show") return state;
+  if (verb === "changes") return { id, rev: state.rev, head: state.head, owner: state.owner,
+    open_items: openChangeCount(state), rounds: state.change_rounds ?? [] };
   if (verb === "checkpoint") return checkpoint(state);
   if (verb === "drift") return assess(root, state);
   if (verb === "audit") return { id, rev: state.rev, head: state.head, events };
@@ -517,6 +528,7 @@ export function runDesk(args, outputRoot) {
     const drift = assess(root, state);
     if (!["matching", "unbound"].includes(drift.status)) throw new Error("Bound evidence is " + drift.status + ".");
   }
+  if (verb === "request-changes") return appendTransition(store, id, events, verb, actor, { reason: data.reason, items: data.item });
   if (verb === "rebind") {
     data.source = binding(root, data.run);
     delete data.run;
@@ -529,7 +541,7 @@ function appendTransition(store, id, events, verb, actor, data) {
   const nextEvents = [...events, event];
   const next = replay(id, nextEvents);
   // A readable journal must remain portable through the public backup and restore path.
-  if (hasChoiceAttestation(nextEvents)) {
+  if (historyVersion(nextEvents) > 1) {
     const backup = historyBackup(next, nextEvents);
     if (Buffer.byteLength(JSON.stringify(backup) + "\n") > CHILD_JSON_LIMIT) throw new Error("Portable history byte limit reached.");
   }
@@ -555,9 +567,12 @@ export function deskHelp() {
     "restore-handoff ID --file ARCHIVE --checkpoint FINAL --into NEW_OUTPUT_ROOT [--require-runs]",
     "review-rebind ID --run RUN [--baseline ORIGINAL_EXPORT]",
     "apply-rebind ID --run RUN [--baseline ORIGINAL_EXPORT] --expect PLAN --actor OWNER --reason TEXT",
+    "changes ID     Show all reviewer items, answers and pending count",
     "All changes below require ID, --actor NAME and --rev CURRENT.",
     "assign --to NAME                        finding | request --text TEXT",
     "answer --request REQUEST_REV --text TEXT",
+    "request-changes --reason TEXT --item TEXT [--item TEXT ...]",
+    "address-change --return RETURN_REV --item ITEM_NUMBER --text TEXT",
     "recommend --outcome accept|decline --reason TEXT",
     "decide | return | reopen --reason TEXT   rebind --run RUN --reason TEXT",
   ].join("\n");
