@@ -301,3 +301,32 @@ test("bound snapshots require portable distinct paths and unambiguous run identi
   assert.throws(() => referencedRuns({ events: [event(first)] },
     { other: { journals: [[event({ ...first, run: "other-run" })]] } }), /conflicting run IDs/);
 });
+
+test("reviewing a different run uses the bound native original and preserves the review-cycle gates", async t => {
+  const { root, cli } = setup(t);
+  await refused(root, "first");
+  await refused(root, "second");
+  cli(...intake, "--run", "first");
+  const preview = () => cli("review-rebind", "alpha", "--run", "second");
+  const apply = plan => cli("apply-rebind", "alpha", "--run", "second", "--expect", plan,
+    "--actor", "anne", "--reason", "Reviewed the corrected run identity");
+  assert.throws(() => cli("review-rebind", "alpha", "--run", "first"), /unchanged/);
+  const initial = preview();
+  assert.ok(initial.changes.some(row => row.path === "/manifest/run_id" && row.before === "first" && row.after === "second"));
+  cli(...change("finding", 1, "--text", "Original evidence reviewed"));
+  assert.throws(() => apply(initial.plan), /reviewed plan/);
+  cli(...change("recommend", 2, "--outcome", "decline", "--reason", "Original evidence"));
+  assert.throws(preview, /case in review/);
+  cli("decide", "alpha", "--rev", "3", "--actor", "mira", "--reason", "Checked first review");
+  assert.throws(preview, /case in review/);
+  cli(...change("reopen", 4, "--reason", "Correct the source reference"));
+  const correction = preview();
+  const next = apply(correction.plan);
+  assert.equal(next.rev, 6);
+  assert.deepEqual(next.source, correction.candidate);
+  assert.throws(() => cli(...change("recommend", 6, "--outcome", "decline", "--reason", "Old finding")), /finding/);
+  cli(...change("finding", 6, "--text", "Reviewed evidence for second run"));
+  assert.equal(cli(...change("recommend", 7, "--outcome", "decline", "--reason", "Reviewed corrected source")).state, "recommended");
+  cli("intake", "unbound", "--title", "No source", "--actor", "anne");
+  assert.throws(() => cli("review-rebind", "unbound", "--run", "first"), /bound source/);
+});
