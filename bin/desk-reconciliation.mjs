@@ -1,4 +1,4 @@
-import { digest, historyVersion, openChangeCount, identifier, prose, replay } from "./desk-journal.mjs";
+import { assignedOwner, digest, historyVersion, openChangeCount, identifier, prose, replay } from "./desk-journal.mjs";
 
 function packetSchema(journals) {
   return "agent-action-stack.operator-choice/v" + Math.max(...journals.map(historyVersion));
@@ -16,6 +16,8 @@ function hasAnchor(events, anchor) {
 function branchView(backup, sharedRev) {
   const { rev, head, state, owner, source, recommendation, decision, requests } = backup.state;
   return { rev, head, state, owner, source, recommendation, decision,
+    ...(backup.state.independent_review ? { independent_review: backup.state.independent_review,
+      excluded_owners: [...new Set(backup.events.map(assignedOwner).filter(owner => owner !== null))].sort() } : {}),
     ...(backup.state.change_rounds ? { open_change_items: openChangeCount(backup.state) } : {}),
     findings_count: backup.state.findings.length, requests_count: requests.length,
     open_requests: requests.filter(item => !item.answer),
@@ -40,8 +42,9 @@ export function compareHistories(anchor, left, right) {
   const leftView = branchView(left, sharedRev), rightView = branchView(right, sharedRev);
   // Compare the entire projected record, including questions already closed.
   // Suffixes also reveal events that ended in matching projected states.
-  const differences = ["state", "owner", "source", "findings", "requests", "recommendation", "decision", "review_start", "choice_provenance", "change_rounds"]
+  const differences = ["state", "owner", "source", "findings", "requests", "recommendation", "decision", "review_start", "choice_provenance", "change_rounds", "independent_review"]
     .filter(field => JSON.stringify(left.state[field]) !== JSON.stringify(right.state[field]));
+  if (JSON.stringify(leftView.excluded_owners) !== JSON.stringify(rightView.excluded_owners)) differences.push("excluded_owners");
   return { id: anchor.id, relation, plan, shared, differences, left: leftView, right: rightView };
 }
 

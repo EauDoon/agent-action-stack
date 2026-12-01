@@ -3,7 +3,7 @@ import { constants, closeSync, fsyncSync, linkSync, lstatSync, mkdirSync, mkdtem
 import { randomUUID } from "node:crypto";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { CHILD_JSON_LIMIT, exportRunBundle, isValidRunId, readBoundedCaseJson, UsageError } from "./aas.mjs";
-import { advanceVerified, digest, historyVersion, openChangeCount, identifier, makeEvent, MAX_EVENTS, portableId, PRIORITIES, replay, STATES } from "./desk-journal.mjs";
+import { advanceVerified, digest, historyVersion, openChangeCount, identifier, makeEvent, MAX_EVENTS, portableId, PRIORITIES, replay, reviewerRole, STATES } from "./desk-journal.mjs";
 
 import { reviewRebind } from "./desk-rebind-review.mjs";
 import { referencedRuns, runDocuments, RUN_HANDOFF_SCHEMA } from "./desk-run-handoff.mjs";
@@ -29,6 +29,7 @@ const fields = {
   assign: ["actor", "rev", "to"], finding: ["actor", "rev", "text"], request: ["actor", "rev", "text"],
   answer: ["actor", "rev", "request", "text"], recommend: ["actor", "rev", "outcome", "reason"],
   decide: ["actor", "rev", "reason"], return: ["actor", "rev", "reason"], reopen: ["actor", "rev", "reason"],
+  "reviewer-check": ["actor"], "require-independent-review": ["actor", "rev", "reason"],
   changes: [], "request-changes": ["actor", "rev", "reason", "item"],
   "address-change": ["actor", "rev", "return", "item", "text"],
   rebind: ["actor", "rev", "run", "reason"],
@@ -165,6 +166,17 @@ function assess(root, state) {
     return { status: error.code === "ENOENT" ? "missing" : "unreadable", expected, actual: null };
   }
   return { status: actual.sha256 === expected.sha256 ? "matching" : "changed", expected, actual };
+}
+
+function reviewerCheck(root, state, events, actor) {
+  const { conflict, ...role } = reviewerRole(state, events, actor);
+  const evidence = assess(root, state);
+  const blockers = conflict ? [conflict] : [];
+  if (state.state !== "recommended") blockers.push("no-recommendation");
+  if (!["matching", "unbound"].includes(evidence.status)) blockers.push("evidence-" + evidence.status);
+  if (state.rev >= MAX_EVENTS) blockers.push("journal-full");
+  return { id: state.id, rev: state.rev, head: state.head, actor, ...role, role_eligible: conflict === null,
+    evidence_status: evidence.status, eligible: blockers.length === 0, blockers };
 }
 
 function rebindReviewCommand(verb, root, store, events, state, opts) {
@@ -516,6 +528,7 @@ export function runDesk(args, outputRoot) {
   const state = replay(id, events);
   if (verb === "review-rebind" || verb === "apply-rebind") return rebindReviewCommand(verb, root, store, events, state, opts);
   if (verb === "show") return state;
+  if (verb === "reviewer-check") return reviewerCheck(root, state, events, opts.actor);
   if (verb === "changes") return { id, rev: state.rev, head: state.head, owner: state.owner,
     open_items: openChangeCount(state), rounds: state.change_rounds ?? [] };
   if (verb === "checkpoint") return checkpoint(state);
@@ -567,12 +580,14 @@ export function deskHelp() {
     "restore-handoff ID --file ARCHIVE --checkpoint FINAL --into NEW_OUTPUT_ROOT [--require-runs]",
     "review-rebind ID --run RUN [--baseline ORIGINAL_EXPORT]",
     "apply-rebind ID --run RUN [--baseline ORIGINAL_EXPORT] --expect PLAN --actor OWNER --reason TEXT",
+    "reviewer-check ID --actor NAME     Show role history and sign-off readiness",
     "changes ID     Show all reviewer items, answers and pending count",
     "All changes below require ID, --actor NAME and --rev CURRENT.",
     "assign --to NAME                        finding | request --text TEXT",
     "answer --request REQUEST_REV --text TEXT",
     "request-changes --reason TEXT --item TEXT [--item TEXT ...]",
     "address-change --return RETURN_REV --item ITEM_NUMBER --text TEXT",
+    "require-independent-review --reason TEXT",
     "recommend --outcome accept|decline --reason TEXT",
     "decide | return | reopen --reason TEXT   rebind --run RUN --reason TEXT",
   ].join("\n");

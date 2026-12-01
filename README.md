@@ -57,6 +57,8 @@ If the saved evidence changes, use `desk review-rebind` to inspect the changed r
 
 When a reviewer needs specific answers before sign-off, `desk request-changes` returns the recommendation with numbered items. The owner can read them with `desk changes` and address each one before resubmission.
 
+When a case needs a reviewer who has never owned it, its current owner can use `desk require-independent-review`. Use `desk reviewer-check` to inspect a proposed reviewer’s ownership and readiness before asking them to sign off.
+
 For the complete decision journey, evidence drift checks, migration, trust limits and recovery commands, see the [operator desk guide](docs/operator-desk.md).
 
 ## Libraries used
