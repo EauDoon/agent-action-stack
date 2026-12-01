@@ -1,7 +1,7 @@
-import { digest, hasChoiceAttestation, identifier, prose, replay } from "./desk-journal.mjs";
+import { digest, historyVersion, openChangeCount, identifier, prose, replay } from "./desk-journal.mjs";
 
 function packetSchema(journals) {
-  return journals.some(hasChoiceAttestation) ? "agent-action-stack.operator-choice/v2" : "agent-action-stack.operator-choice/v1";
+  return "agent-action-stack.operator-choice/v" + Math.max(...journals.map(historyVersion));
 }
 const hashPattern = /^[0-9a-f]{64}$/;
 
@@ -16,6 +16,7 @@ function hasAnchor(events, anchor) {
 function branchView(backup, sharedRev) {
   const { rev, head, state, owner, source, recommendation, decision, requests } = backup.state;
   return { rev, head, state, owner, source, recommendation, decision,
+    ...(backup.state.change_rounds ? { open_change_items: openChangeCount(backup.state) } : {}),
     findings_count: backup.state.findings.length, requests_count: requests.length,
     open_requests: requests.filter(item => !item.answer),
     suffix: backup.events.slice(sharedRev) };
@@ -39,7 +40,7 @@ export function compareHistories(anchor, left, right) {
   const leftView = branchView(left, sharedRev), rightView = branchView(right, sharedRev);
   // Compare the entire projected record, including questions already closed.
   // Suffixes also reveal events that ended in matching projected states.
-  const differences = ["state", "owner", "source", "findings", "requests", "recommendation", "decision", "review_start", "choice_provenance"]
+  const differences = ["state", "owner", "source", "findings", "requests", "recommendation", "decision", "review_start", "choice_provenance", "change_rounds"]
     .filter(field => JSON.stringify(left.state[field]) !== JSON.stringify(right.state[field]));
   return { id: anchor.id, relation, plan, shared, differences, left: leftView, right: rightView };
 }

@@ -330,3 +330,59 @@ test("reviewing a different run uses the bound native original and preserves the
   cli("intake", "unbound", "--title", "No source", "--actor", "anne");
   assert.throws(() => cli("review-rebind", "unbound", "--run", "first"), /bound source/);
 });
+
+test("a choice keeps itemized work on its unselected branch and preserves legacy working history", t => {
+  const { root, cli } = setup(t);
+  function save(name, value) {
+    const path = join(root, name);
+    writeFileSync(path, JSON.stringify(value));
+    return path;
+  }
+  cli(...intake);
+  cli(...change("finding", 1, "--text", "Two receipt lines"));
+  cli(...change("recommend", 2, "--outcome", "decline", "--reason", "Repeated line"));
+  const anchor = save("anchor.json", cli("checkpoint", "alpha"));
+  const common = save("common.json", cli("backup", "alpha"));
+  const alternate = (...args) => runDesk(args, join(root, "alternate"));
+  alternate("restore", "alpha", "--file", common);
+  const kept = cli("return", "alpha", "--rev", "3", "--actor", "tess", "--reason", "Review together");
+  alternate("request-changes", "alpha", "--rev", "3", "--actor", "mira",
+    "--reason", "Need line detail", "--item", "Identify the duplicate");
+  const left = save("left.json", cli("backup", "alpha"));
+  const right = save("right.json", alternate("backup", "alpha"));
+  const inputs = ["--anchor", anchor, "--left", left, "--right", right];
+  const comparison = cli("reconcile", "alpha", ...inputs);
+  assert.ok(comparison.differences.includes("change_rounds"));
+  assert.equal(comparison.right.open_change_items, 1);
+  const out = join(root, "choice.json");
+  const { receipt } = cli("choose", "alpha", ...inputs, "--expect", comparison.plan, "--keep", kept.head,
+    "--actor", "kim", "--reason", "Continue the joint review", "--out", out);
+  assert.equal(JSON.parse(readFileSync(out)).schema, "agent-action-stack.operator-choice/v3");
+  const pins = ["--file", out, "--anchor", anchor, "--receipt", receipt];
+  cli("inspect-choice", "alpha", ...pins);
+  const recovered = (...args) => runDesk(args, join(root, "recovered"));
+  recovered("recover-choice", "alpha", ...pins);
+  assert.equal(recovered("backup", "alpha").schema, "agent-action-stack.operator-history/v1");
+  assert.deepEqual(recovered("changes", "alpha").rounds, []);
+  assert.equal(alternate("changes", "alpha").open_items, 1);
+});
+
+test("an itemized return must fit its minimum remaining work and its serialized journal record", () => {
+  const events = [];
+  const add = (verb, data, actor = "anne") => events.push(makeEvent("alpha", events, verb, actor, data));
+  add("intake", { title: "Limits", priority: "normal", source: null });
+  while (events.length < 246) add("finding", { text: "Independent line" });
+  add("recommend", { outcome: "decline", reason: "Duplicate" });
+  const requested = items => makeEvent("alpha", events, "request-changes", "mira", { items, reason: "Clarify" });
+  const items = Array.from({ length: 6 }, (_, i) => "Check line " + (i + 1));
+  assert.throws(() => replay("alpha", [...events, requested(items)]), /Insufficient revisions/);
+  assert.equal(replay("alpha", [...events, requested(items.slice(0, 5))]).rev, 248);
+  const early = events.slice(0, 2);
+  early.push(makeEvent("alpha", early, "recommend", "anne", { outcome: "decline", reason: "Duplicate" }));
+  // JSON escapes an unpaired UTF-16 code unit into six bytes.
+  const escaped = "\ud800".repeat(159);
+  const tooLarge = makeEvent("alpha", early, "request-changes", "mira", {
+    items: Array.from({ length: 8 }, (_, i) => escaped + i), reason: "\ud800".repeat(500),
+  });
+  assert.throws(() => replay("alpha", [...early, tooLarge]), /file limit/);
+});
