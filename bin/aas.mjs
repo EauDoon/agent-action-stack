@@ -1213,7 +1213,7 @@ export function createRunId(now = new Date(), nonce = randomUUID()) {
   return `${now.toISOString().replace(/[:.]/g, "")}-${nonce.slice(0, 12)}`;
 }
 
-function requireBundleFilename(value, label) {
+export function requireBundleFilename(value, label) {
   if (typeof value !== "string" || value.length === 0 || value.length > 100) {
     throw new Error(`Invalid ${label}.`);
   }
@@ -1252,7 +1252,7 @@ export function readBoundedCaseJson(path, limit = CHILD_JSON_LIMIT) {
   } finally { closeSync(fd); }
 }
 
-function validateSavedManifest(manifest) {
+export function validateSavedManifest(manifest) {
   if (manifest?.schema_version !== COMPARABLE_SCHEMA) throw new Error("Case uses unsupported manifest schema.");
   const stages = manifest.stages;
   if (!stages || typeof stages !== "object" || Array.isArray(stages)

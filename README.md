@@ -51,6 +51,8 @@ Before handing off continued work, use `desk trace-choice` to compare the workin
 
 To transfer an attested case, create a `desk pack-handoff` archive and retain its final case checkpoint separately. The recipient can verify the journal and the original choice packets for both sides of every fork, then restore them into a fresh output directory.
 
+For a case linked to a saved run, add `--include-runs` when packing and `--require-runs` at the recipient. Recovery installs the active source for ordinary drift checks and preserves historical versions by digest.
+
 For the complete decision journey, evidence drift checks, migration, trust limits and recovery commands, see the [operator desk guide](docs/operator-desk.md).
 
 ## Libraries used

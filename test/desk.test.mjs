@@ -1,9 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { digest, makeEvent, replay } from "../bin/desk-journal.mjs";
+import { referencedRuns, runDocuments } from "../bin/desk-run-handoff.mjs";
 import { runDesk } from "../bin/operator-desk.mjs";
 import { runDemo } from "../bin/aas.mjs";
 
@@ -280,4 +281,23 @@ test("an unattested case transfers without packets, and only the exact independe
   assert.deepEqual(runDesk(["audit", "alpha"], dest), cli("audit", "alpha"));
   assert.deepEqual(readdirSync(join(dest, "handoff-evidence")), []);
   assert.throws(() => cli("restore-handoff", "alpha", ...pins, "--into", dest), /new output root/);
+});
+
+test("bound snapshots require portable distinct paths and unambiguous run identities", () => {
+  const fixture = JSON.parse(readFileSync(new URL("../fixtures/v0.3.0-pins-disputed-review.json", import.meta.url)));
+  const binding = bundle => ({ run: bundle.manifest.run_id, sha256: digest(bundle) });
+  const renamed = structuredClone(fixture);
+  renamed.manifest.report = "review/summary.json";
+  renamed.manifest.stages.act.artifact = "rail/action.json";
+  assert.deepEqual([...runDocuments(renamed, binding(renamed)).keys()],
+    ["manifest.json", "review/summary.json", "stages/decide.json", "rail/action.json", "stages/prove.json"]);
+  for (const name of ["review/SUMMARY.json", "prn/report.json"]) {
+    const alias = structuredClone(renamed);
+    alias.manifest.stages.act.artifact = name;
+    assert.throws(() => runDocuments(alias, binding(alias)), /ambiguous or reserved/);
+  }
+  const first = binding(fixture);
+  const event = source => ({ verb: "intake", data: { source } });
+  assert.throws(() => referencedRuns({ events: [event(first)] },
+    { other: { journals: [[event({ ...first, run: "other-run" })]] } }), /conflicting run IDs/);
 });

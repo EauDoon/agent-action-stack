@@ -1,3 +1,4 @@
+import { RUN_HANDOFF_SCHEMA } from "./desk-run-handoff.mjs";
 import { choiceProvenance, verifyChoice } from "./desk-reconciliation.mjs";
 
 export const HANDOFF_SCHEMA = "agent-action-stack.attested-handoff/v1";
@@ -44,8 +45,9 @@ export function collectEvidence(state, loadPacket) {
   return packets;
 }
 
-export function makeArchive(history, packets) {
-  const archive = { schema: HANDOFF_SCHEMA, id: history.id, history, packets };
+export function makeArchive(history, packets, runs) {
+  const archive = runs === undefined ? { schema: HANDOFF_SCHEMA, id: history.id, history, packets }
+    : { schema: RUN_HANDOFF_SCHEMA, id: history.id, history, packets, runs };
   if (Buffer.byteLength(JSON.stringify(archive)) + 1 > HANDOFF_BYTES) throw new Error("Handoff exceeds 16 MiB.");
   return archive;
 }
