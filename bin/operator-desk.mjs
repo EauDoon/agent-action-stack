@@ -5,6 +5,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { CHILD_JSON_LIMIT, exportRunBundle, isValidRunId, readBoundedCaseJson, UsageError } from "./aas.mjs";
 import { advanceVerified, digest, hasChoiceAttestation, identifier, makeEvent, MAX_EVENTS, portableId, PRIORITIES, replay, STATES } from "./desk-journal.mjs";
 
+import { reviewRebind } from "./desk-rebind-review.mjs";
 import { referencedRuns, runDocuments, RUN_HANDOFF_SCHEMA } from "./desk-run-handoff.mjs";
 import { collectEvidence, HANDOFF_BYTES, HANDOFF_SCHEMA, makeArchive, PACKET_BYTES, requireExactTip } from "./desk-handoff.mjs";
 import { choiceProvenance, compareHistories, makeChoice, traceChoice, verifyChoice } from "./desk-reconciliation.mjs";
@@ -29,6 +30,7 @@ const fields = {
   answer: ["actor", "rev", "request", "text"], recommend: ["actor", "rev", "outcome", "reason"],
   decide: ["actor", "rev", "reason"], return: ["actor", "rev", "reason"], reopen: ["actor", "rev", "reason"],
   rebind: ["actor", "rev", "run", "reason"],
+  "review-rebind": ["run", "baseline?"], "apply-rebind": ["run", "baseline?", "expect", "actor", "reason"],
 };
 
 function parse(args) {
@@ -138,11 +140,14 @@ function append(store, id, event) {
   publishExclusive(join(store, id, eventFile(event.rev)), event, "Stale revision. Read the case and retry.");
 }
 
-function binding(root, run) {
+function nativeRun(root, run) {
   if (!isValidRunId(run) || run.length > 200 || /[. ]$/.test(run) ||
     /^(con|nul|prn|aux|com[0-9]|lpt[0-9])(?:\.|$)/i.test(run)) throw new UsageError("Invalid saved run identifier.");
   directory(root);
-  return { run, sha256: digest(exportRunBundle(run, { outputRoot: root })) };
+  return exportRunBundle(run, { outputRoot: root });
+}
+function binding(root, run) {
+  return { run, sha256: digest(nativeRun(root, run)) };
 }
 function assess(root, state) {
   const expected = state.source;
@@ -153,6 +158,36 @@ function assess(root, state) {
     return { status: error.code === "ENOENT" ? "missing" : "unreadable", expected, actual: null };
   }
   return { status: actual.sha256 === expected.sha256 ? "matching" : "changed", expected, actual };
+}
+
+function rebindReviewCommand(verb, root, store, events, state, opts) {
+  if (state.state !== "review" || !state.source) throw new Error("A case in review with a bound source is required.");
+  if (state.rev >= MAX_EVENTS) throw new Error("Journal event budget reached.");
+  const proposed = nativeRun(root, opts.run);
+  const candidate = { run: opts.run, sha256: digest(proposed) };
+  runDocuments(proposed, candidate);
+
+  const current = state.source;
+  let original;
+  if (opts.baseline) {
+    original = readDocument(opts.baseline);
+  } else {
+    try { original = readDocument(join(root, "handoff-runs", current.sha256 + ".json")); }
+    catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      if (current.run === opts.run && current.sha256 !== candidate.sha256) {
+        throw new Error("Original bound export is missing. Supply its verified copy with --baseline.");
+      }
+      original = current.run === opts.run ? proposed : nativeRun(root, current.run);
+    }
+  }
+  runDocuments(original, current);
+  const review = reviewRebind(state, original, proposed, candidate);
+  if (verb === "review-rebind") return review;
+  if (opts.expect !== review.plan) throw new Error("Evidence or case head differs from the reviewed plan. Review again.");
+  // Publish the exact candidate already compared, using the same exclusive
+  // journal revision claim as every ordinary operator transition.
+  return appendTransition(store, state.id, events, "rebind", opts.actor, { source: review.candidate, reason: opts.reason });
 }
 
 function queue(store, opts) {
@@ -470,6 +505,7 @@ export function runDesk(args, outputRoot) {
   }
   const events = readHistory(store, id);
   const state = replay(id, events);
+  if (verb === "review-rebind" || verb === "apply-rebind") return rebindReviewCommand(verb, root, store, events, state, opts);
   if (verb === "show") return state;
   if (verb === "checkpoint") return checkpoint(state);
   if (verb === "drift") return assess(root, state);
@@ -517,6 +553,8 @@ export function deskHelp() {
     "pack-handoff ID --checkpoint FINAL --out NEW_ARCHIVE [--evidence PACKET_DIRECTORY] [--include-runs [--run-bundles SNAPSHOT_DIRECTORY]]",
     "check-handoff ID --file ARCHIVE --checkpoint FINAL [--require-runs]",
     "restore-handoff ID --file ARCHIVE --checkpoint FINAL --into NEW_OUTPUT_ROOT [--require-runs]",
+    "review-rebind ID --run RUN [--baseline ORIGINAL_EXPORT]",
+    "apply-rebind ID --run RUN [--baseline ORIGINAL_EXPORT] --expect PLAN --actor OWNER --reason TEXT",
     "All changes below require ID, --actor NAME and --rev CURRENT.",
     "assign --to NAME                        finding | request --text TEXT",
     "answer --request REQUEST_REV --text TEXT",
