@@ -7,6 +7,7 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { digest, makeEvent, replay } from "../bin/desk-journal.mjs";
+import { planReviewShift } from "../bin/desk-review-shift.mjs";
 import { referencedRuns, runDocuments } from "../bin/desk-run-handoff.mjs";
 import { runDesk } from "../bin/operator-desk.mjs";
 import { runDemo } from "../bin/aas.mjs";
@@ -498,4 +499,60 @@ test("simultaneous policy activation and a former owner's signoff cannot both co
   } else {
     assert.throws(() => cli("require-independent-review", "alpha", "--actor", "mira", "--rev", "5", "--reason", "Retry"), /Reopen/);
   }
+});
+
+test("review allocation matches exhaustive coverage and priority preferences on every three-by-three eligibility matrix", () => {
+  const actors = ["anne", "bea", "chen"];
+  const labels = [["c", "high"], ["b", "normal"], ["a", "low"]];
+  // Enumerate complete assignments (including leaving each case unassigned).
+  // The score compares total coverage first, then high/normal/low inclusion.
+  function score(picked) {
+    const preference = (picked[0] ? 4 : 0) + (picked[1] ? 2 : 0) + (picked[2] ? 1 : 0);
+    return 8 * picked.filter(Boolean).length + preference;
+  }
+  for (const capacity of [1, 2]) {
+    const roster = actors.map((actor, i) => ({ actor, capacity: i === 0 ? capacity : 1 }));
+    for (let mask = 0; mask < 512; mask++) {
+      const rows = labels.map(([id, priority], i) => ({ id, priority, assigned: null,
+        eligible_reviewers: actors.filter((actor, j) => mask & (1 << (3 * i + j))) }));
+      let best = 0;
+      for (const first of [null, ...rows[0].eligible_reviewers]) {
+        for (const second of [null, ...rows[1].eligible_reviewers]) {
+          for (const third of [null, ...rows[2].eligible_reviewers]) {
+            const choice = [first, second, third];
+            if (roster.every(r => choice.filter(value => value === r.actor).length <= r.capacity)) {
+              best = Math.max(best, score(choice.map(Boolean)));
+            }
+          }
+        }
+      }
+      const report = planReviewShift(roster, [...rows].reverse(), [], []);
+      assert.equal(score(report.cases.map(c => c.assigned !== null)), best);
+      for (const row of report.cases) assert.ok(row.assigned === null || row.eligible_reviewers.includes(row.assigned));
+      for (const r of roster) assert.ok(report.cases.filter(c => c.assigned === r.actor).length <= r.capacity);
+    }
+  }
+});
+
+test("a different observed run digest invalidates a shift pin even when the evidence remains changed", async t => {
+  const { root, cli } = setup(t);
+  await refused(root, "original");
+  cli(...intake, "--run", "original");
+  cli(...change("finding", 1, "--text", "Reviewed invoice"));
+  cli(...change("recommend", 2, "--outcome", "decline", "--reason", "Evidence reviewed"));
+  const path = join(root, "shift.json");
+  writeFileSync(path, JSON.stringify({ reviewers: [{ actor: "bea", capacity: 1 }] }));
+  const directory = join(root, "runs", "original");
+  const manifest = JSON.parse(readFileSync(join(directory, "manifest.json")));
+  const reportFile = join(directory, manifest.report);
+  const record = JSON.parse(readFileSync(reportFile));
+  const plan = () => cli("plan-reviews", "--roster", path);
+  writeFileSync(reportFile, JSON.stringify({ ...record, note: "New receipt" }));
+  const first = plan();
+  assert.equal(first.cases[0].reason, "evidence-changed");
+  writeFileSync(reportFile, JSON.stringify({ ...record, note: "Different receipt" }));
+  const second = plan();
+  assert.equal(second.cases[0].reason, "evidence-changed");
+  assert.notEqual(first.plan, second.plan);
+  assert.throws(() => cli("plan-reviews", "--roster", path, "--expect", first.plan), /plan changed/);
 });

@@ -5,6 +5,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { CHILD_JSON_LIMIT, exportRunBundle, isValidRunId, readBoundedCaseJson, UsageError } from "./aas.mjs";
 import { advanceVerified, digest, historyVersion, openChangeCount, identifier, makeEvent, MAX_EVENTS, portableId, PRIORITIES, replay, reviewerRole, STATES } from "./desk-journal.mjs";
 
+import { planReviewShift, readReviewerRoster } from "./desk-review-shift.mjs";
 import { reviewRebind } from "./desk-rebind-review.mjs";
 import { referencedRuns, runDocuments, RUN_HANDOFF_SCHEMA } from "./desk-run-handoff.mjs";
 import { collectEvidence, HANDOFF_BYTES, HANDOFF_SCHEMA, makeArchive, PACKET_BYTES, requireExactTip } from "./desk-handoff.mjs";
@@ -18,6 +19,7 @@ const pendingFile = /^\.pending-[a-f0-9-]{36}$/;
 const forkInputs = ["left", "right", "anchor"];
 const choiceInputs = ["file", "anchor", "receipt"];
 const fields = {
+  "plan-reviews": ["roster", "expect?"],
   "pack-handoff": ["checkpoint", "evidence?", "include-runs?", "run-bundles?", "out"],
   "check-handoff": ["file", "checkpoint", "require-runs?"], "restore-handoff": ["file", "checkpoint", "require-runs?", "into"],
   reconcile: forkInputs, choose: [...forkInputs, "expect", "keep", "actor", "reason", "out"],
@@ -39,7 +41,7 @@ const fields = {
 function parse(args) {
   const [verb, ...tokens] = args;
   if (!Object.hasOwn(fields, verb)) throw new UsageError("Unknown desk command. See aas desk help.");
-  const id = verb === "queue" ? null : identifier(tokens.shift());
+  const id = ["queue", "plan-reviews"].includes(verb) ? null : identifier(tokens.shift());
   const opts = {};
   let json = false;
   for (let i = 0; i < tokens.length; i++) {
@@ -168,13 +170,19 @@ function assess(root, state) {
   return { status: actual.sha256 === expected.sha256 ? "matching" : "changed", expected, actual };
 }
 
-function reviewerCheck(root, state, events, actor) {
-  const { conflict, ...role } = reviewerRole(state, events, actor);
-  const evidence = assess(root, state);
-  const blockers = conflict ? [conflict] : [];
+function signoffBlockers(state, evidence) {
+  const blockers = [];
   if (state.state !== "recommended") blockers.push("no-recommendation");
   if (!["matching", "unbound"].includes(evidence.status)) blockers.push("evidence-" + evidence.status);
   if (state.rev >= MAX_EVENTS) blockers.push("journal-full");
+  return blockers;
+}
+
+function reviewerCheck(root, state, events, actor) {
+  const { conflict, ...role } = reviewerRole(state, events, actor);
+  const evidence = assess(root, state);
+  const blockers = signoffBlockers(state, evidence);
+  if (conflict) blockers.unshift(conflict);
   return { id: state.id, rev: state.rev, head: state.head, actor, ...role, role_eligible: conflict === null,
     evidence_status: evidence.status, eligible: blockers.length === 0, blockers };
 }
@@ -209,6 +217,44 @@ function rebindReviewCommand(verb, root, store, events, state, opts) {
   return appendTransition(store, state.id, events, "rebind", opts.actor, { source: review.candidate, reason: opts.reason });
 }
 
+function caseIds(store) {
+  try {
+    directory(store);
+    return readdirSync(store).filter(portableId).sort();
+  } catch (error) {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  }
+}
+
+function reviewShift(root, store, opts) {
+  const roster = readReviewerRoster(readDocument(opts.roster, 8192));
+  const ids = caseIds(store);
+  if (ids.length > 128) throw new Error("A review shift supports at most 128 case IDs per store.");
+  const observed = [], unavailable = [], cases = [];
+  for (const id of ids) {
+    let events, state;
+    try {
+      events = readHistory(store, id);
+      state = replay(id, events);
+    } catch {
+      unavailable.push(id);
+      continue;
+    }
+    observed.push([id, state.head]);
+    if (state.state !== "recommended") continue;
+    const evidence = assess(root, state);
+    const blockers = signoffBlockers(state, evidence);
+    const eligible = blockers.length ? [] : roster.map(row => row.actor)
+      .filter(actor => !reviewerRole(state, events, actor).conflict);
+    const reason = blockers[0] ?? (eligible.length ? "capacity" : "no-eligible-reviewer");
+    cases.push({ id, rev: state.rev, head: state.head, title: state.title, priority: state.priority,
+      evidence_status: evidence.status, recorded_source: evidence.expected, observed_source: evidence.actual,
+      eligible_reviewers: eligible, assigned: null, reason });
+  }
+  return planReviewShift(roster, cases, observed, unavailable, opts.expect);
+}
+
 function queue(store, opts) {
   if (opts.owner) identifier(opts.owner);
   if (opts.after) identifier(opts.after);
@@ -216,14 +262,7 @@ function queue(store, opts) {
   if (opts.priority && !PRIORITIES.includes(opts.priority)) throw new UsageError("Invalid queue priority.");
   const limit = opts.limit ?? 25;
   if (limit > 50) throw new UsageError("Queue limit must be 1–50.");
-  let ids;
-  try {
-    directory(store);
-    ids = readdirSync(store).filter(name => portableId(name) && (!opts.after || name > opts.after)).sort();
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
-    ids = [];
-  }
+  const ids = caseIds(store).filter(id => !opts.after || id > opts.after);
   const page = ids.slice(0, limit), cases = [], unavailable = [];
   for (const id of page) {
     try {
@@ -509,6 +548,7 @@ export function runDesk(args, outputRoot) {
   if (verb === "reconcile" || verb === "choose") return forkCommand(verb, id, opts, root);
   if (["inspect-choice", "recover-choice", "trace-choice", "attest-choice"].includes(verb)) return choiceCommand(verb, store, id, opts);
   if (verb === "queue") return queue(store, opts);
+  if (verb === "plan-reviews") return reviewShift(root, store, opts);
   if (verb === "restore" || verb === "check-backup") return checkOrRestore(verb, store, id, opts);
   if (verb === "salvage") return salvage(store, id, opts);
   if (verb === "diagnose") {
@@ -566,6 +606,7 @@ export function deskHelp() {
   return [
     "aas desk <command> [case-id] [--root output-dir] [--json]",
     "intake ID --actor NAME --title TEXT [--priority high|normal|low] [--run RUN]",
+    "plan-reviews --roster SHIFT_JSON [--expect PLAN]     Allocate local review slots",
     "queue [--owner NAME] [--state review|recommended|closed] [--priority P] [--after ID] [--limit 1..50]",
     "show | audit | drift | backup | checkpoint ID     diagnose ID [--anchor CHECKPOINT]",
     "check-backup ID --file BACKUP --anchor CHECKPOINT [--allow-extension]",
