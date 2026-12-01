@@ -199,3 +199,23 @@ The report's `run_evidence.current` identifies the installed active binding, if 
 The digest covers the serialized exported JSON, including field order. File whitespace may change on reconstruction. Packing reads only referenced saved JSON documents and leaves sibling files, unrelated runs and third-party instructions untouched. It does not verify receipts, rerun a stage, or establish source truth. Recipients should retain the checkpoint and independently inspect the evidence when judging a case.
 
 Run `node --test test/desk-run-handoff.test.mjs test/desk.test.mjs` to reproduce the differing-version, dissenting-source, clean-restoration and refusal checks.
+
+### Review an evidence correction in 2.6
+
+A changed report or stage artifact can keep the same run ID. After `drift` reports a change, the owner can inspect the proposed correction and record a reason for accepting it. This requires a bound case in review and space for another journal event. A returned or reopened case can use the same workflow.
+
+```sh
+node bin/aas.mjs desk review-rebind invoice-17 --root received-store --run RUN_ID
+node bin/aas.mjs desk apply-rebind invoice-17 --root received-store --run RUN_ID --expect PLAN --actor mira --reason "Corrected the quantity on the second line"
+node bin/aas.mjs desk drift invoice-17 --root received-store
+```
+
+Replace `RUN_ID` with the proposed saved run, which may have the original ID or a different one. Review reads its native manifest, report and stage files. For the previous version, a run-inclusive restored store already has the digest-named export in `handoff-runs`. If that file is absent, review can use the original native run when it still matches. To supply a separately retained original export, pass `--baseline ORIGINAL_EXPORT` to both commands. Its run ID and digest must match the journal. If the original bytes have been lost, the two hashes alone cannot reconstruct the changes.
+
+Read the complete `changes` list before copying the `plan` into `--expect`. Each path is a JSON Pointer into the exported bundle, starting with `/manifest`, `/report` or `/stages`. Additions and removals show their full subtrees. Replacements show both values. Array indices are positional. A `key-order` row shows the old and new key sequence when property placement changes beyond ordinary removals and appends. Member order affects the existing export digest. Whitespace in the original files does not. A review can report up to 256 rows and 256 KiB of compact JSON. Comparison refuses changes that require descending through containers at 64 levels. An over-limit comparison fails without issuing a partial plan.
+
+Apply repeats the comparison. A different case head, changed source, unavailable original or different proposal requires a fresh review. Only the current owner can apply. Concurrent updates compete for the same journal revision. On success `audit` records the owner, corrected run ID, digest and reason as an ordinary rebind. A new finding is required before the next recommendation. The final drift check compares the working files again, since other processes can edit evidence after it is read.
+
+A 2.5 reader can audit, back up, transfer or continue the corrected case. Keep the original export if a later transfer needs both versions. Existing direct `rebind` remains available for attaching an initial source or accepting current evidence without a comparison. The journal records the resulting binding and does not distinguish which command made it. Operators who need a record of the exact comparison can retain the JSON preview with the case checkpoint. Actor labels and plan hashes rely on local filesystem trust.
+
+Run `node --test test/desk-rebind-review.test.mjs test/desk.test.mjs` to exercise the correction workflow.

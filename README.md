@@ -53,6 +53,8 @@ To transfer an attested case, create a `desk pack-handoff` archive and retain it
 
 For a case linked to a saved run, add `--include-runs` when packing and `--require-runs` at the recipient. Recovery installs the active source for ordinary drift checks and preserves historical versions by digest.
 
+If the saved evidence changes, use `desk review-rebind` to inspect the changed report, manifest and stage values. The owner can use `desk apply-rebind` with the resulting plan to accept exactly the correction they reviewed.
+
 For the complete decision journey, evidence drift checks, migration, trust limits and recovery commands, see the [operator desk guide](docs/operator-desk.md).
 
 ## Libraries used
