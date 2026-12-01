@@ -55,6 +55,8 @@ For a case linked to a saved run, add `--include-runs` when packing and `--requi
 
 If the saved evidence changes, use `desk review-rebind` to inspect the changed report, manifest and stage values. The owner can use `desk apply-rebind` with the resulting plan to accept exactly the correction they reviewed.
 
+When a reviewer needs specific answers before sign-off, `desk request-changes` returns the recommendation with numbered items. The owner can read them with `desk changes` and address each one before resubmission.
+
 For the complete decision journey, evidence drift checks, migration, trust limits and recovery commands, see the [operator desk guide](docs/operator-desk.md).
 
 ## Libraries used
