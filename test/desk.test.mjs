@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -385,4 +388,114 @@ test("an itemized return must fit its minimum remaining work and its serialized 
     items: Array.from({ length: 8 }, (_, i) => escaped + i), reason: "\ud800".repeat(500),
   });
   assert.throws(() => replay("alpha", [...early, tooLarge]), /file limit/);
+});
+
+test("protected fork comparisons report different prior owners even when the current owner and policy agree", t => {
+  const { root, cli } = setup(t);
+  function save(name, doc) {
+    const path = join(root, name);
+    writeFileSync(path, JSON.stringify(doc));
+    return path;
+  }
+  cli(...intake);
+  cli(...change("require-independent-review", 1, "--reason", "Separate roles through transfer"));
+  const base = save("base.json", cli("backup", "alpha")), anchor = save("pin.json", cli("checkpoint", "alpha"));
+  const other = (...args) => runDesk(args, join(root, "other"));
+  other("restore", "alpha", "--file", base);
+  for (const [command, owner] of [[cli, "mira"], [other, "li"]]) {
+    command(...change("assign", 2, "--to", owner));
+    command("assign", "alpha", "--actor", owner, "--rev", "3", "--to", "anne");
+  }
+  const flags = ["--anchor", anchor, "--left", save("left.json", cli("backup", "alpha")),
+    "--right", save("right.json", other("backup", "alpha"))];
+  const diff = cli("reconcile", "alpha", ...flags);
+  assert.deepEqual(diff.differences, ["excluded_owners"]);
+  assert.deepEqual(diff.left.excluded_owners, ["anne", "mira"]);
+  assert.deepEqual(diff.right.excluded_owners, ["anne", "li"]);
+  const out = join(root, "choice.json");
+  const chosen = cli("choose", "alpha", ...flags, "--expect", diff.plan, "--keep", diff.left.head,
+    "--actor", "tess", "--reason", "Use the local branch", "--out", out);
+  assert.match(JSON.parse(readFileSync(out)).schema, /operator-choice\/v4$/);
+  const receive = (...args) => runDesk(args, join(root, "received"));
+  receive("recover-choice", "alpha", "--file", out, "--anchor", anchor, "--receipt", chosen.receipt);
+  assert.equal(receive("reviewer-check", "alpha", "--actor", "mira").role_eligible, false);
+  assert.equal(receive("reviewer-check", "alpha", "--actor", "li").role_eligible, true);
+});
+
+test("enabling strict review preserves enough space for the journal's outstanding work", () => {
+  const events = [];
+  const add = (verb, data, actor = "anne") => events.push(makeEvent("alpha", events, verb, actor, data));
+  add("intake", { title: "Capacity", priority: "normal", source: null });
+  while (events.length < 250) add("finding", { text: "Reviewed the statement" });
+  add("recommend", { outcome: "accept", reason: "Statement reviewed" });
+  add("request-changes", { items: ["Clarify statement"], reason: "Resolve question" }, "mira");
+  const activate = () => makeEvent("alpha", events, "require-independent-review", "anne", { reason: "Independent signoff" });
+  // One remaining item, a finding, a recommendation and a decision already fill all four slots.
+  assert.throws(() => replay("alpha", [...events, activate()]), /Insufficient revisions/);
+  add("address-change", { return: 252, item: 1, text: "Explained item" });
+  add("finding", { text: "Checked the corrected statement" });
+  assert.throws(() => replay("alpha", [...events, activate()]), /Insufficient revisions/);
+  events.pop();
+  events.pop();
+  events.pop();
+  add("return", { reason: "Review the amounts" }, "mira");
+  add("finding", { text: "Found the missing amount" });
+  assert.equal(replay("alpha", [...events, activate()]).independent_review.rev, 254);
+});
+
+test("a future assignment cannot invalidate an earlier independent decision on replay", t => {
+  const { root, cli } = setup(t);
+  cli(...intake);
+  cli(...change("require-independent-review", 1, "--reason", "Separate owner and evaluator"));
+  cli(...change("finding", 2, "--text", "Matched invoice"));
+  cli(...change("recommend", 3, "--outcome", "accept", "--reason", "Confirmed invoice"));
+  cli("decide", "alpha", "--actor", "tess", "--rev", "4", "--reason", "Checked invoice");
+  cli(...change("reopen", 5, "--reason", "Additional information"));
+  cli(...change("assign", 6, "--to", "tess"));
+  const backup = cli("backup", "alpha"), file = join(root, "restored.json");
+  writeFileSync(file, JSON.stringify(backup));
+  const receive = (...args) => runDesk(args, join(root, "recovered"));
+  receive("restore", "alpha", "--file", file);
+  assert.equal(receive("reviewer-check", "alpha", "--actor", "tess").role_eligible, false);
+  assert.equal(receive("audit", "alpha").events[4].actor, "tess");
+});
+
+test("portable recovery enforces the historical role rule before publishing a case", t => {
+  const { root, cli } = setup(t);
+  cli(...intake);
+  cli(...change("finding", 1, "--text", "Read the receipt"));
+  cli(...change("assign", 2, "--to", "mira"));
+  cli("recommend", "alpha", "--actor", "mira", "--rev", "3", "--outcome", "decline", "--reason", "Verified line");
+  cli("require-independent-review", "alpha", "--actor", "mira", "--rev", "4", "--reason", "Separate review labels");
+  const before = cli("backup", "alpha");
+  const event = makeEvent("alpha", before.events, "decide", "anne", { reason: "Confirmed" });
+  const invalid = { ...before, events: [...before.events, event], rev: event.rev, head: event.hash };
+  const file = join(root, "history.json"), dest = join(root, "restored");
+  writeFileSync(file, JSON.stringify(invalid));
+  assert.throws(() => runDesk(["restore", "alpha", "--file", file], dest), /former owner/);
+  writeFileSync(file, JSON.stringify(before));
+  assert.equal(runDesk(["restore", "alpha", "--file", file], dest).rev, before.rev);
+});
+
+test("simultaneous policy activation and a former owner's signoff cannot both consume a pending revision", async t => {
+  const { root, cli } = setup(t);
+  cli(...intake);
+  cli(...change("finding", 1, "--text", "Receipt matches"));
+  cli(...change("assign", 2, "--to", "mira"));
+  cli("recommend", "alpha", "--actor", "mira", "--rev", "3", "--outcome", "accept", "--reason", "Receipt reviewed");
+  const entry = fileURLToPath(new URL("../bin/aas.mjs", import.meta.url));
+  const execute = promisify(execFile);
+  const compete = (verb, actor) => execute(process.execPath, [entry, "desk", verb, "alpha", "--root", root,
+    "--actor", actor, "--rev", "4", "--reason", "Reviewed the pending recommendation"]);
+  const results = await Promise.allSettled([compete("require-independent-review", "mira"), compete("decide", "anne")]);
+  const winners = results.filter(result => result.status === "fulfilled");
+  assert.equal(winners.length, 1);
+  const audit = cli("audit", "alpha");
+  assert.equal(audit.rev, 5);
+  assert.equal(JSON.parse(winners[0].value.stdout).head, audit.head);
+  if (audit.events.at(-1).verb === "require-independent-review") {
+    assert.throws(() => cli(...change("decide", 5, "--reason", "Retry old role")), /former owner/);
+  } else {
+    assert.throws(() => cli("require-independent-review", "alpha", "--actor", "mira", "--rev", "5", "--reason", "Retry"), /Reopen/);
+  }
 });

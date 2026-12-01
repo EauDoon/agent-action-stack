@@ -247,3 +247,31 @@ A 2.7 reader can use existing journals, backups, choices and handoffs. On the fi
 If a 2.6 operator will need a copy, save a backup and a checkpoint **before the first itemized return**. Restore that backup with its checkpoint into a separate 2.6 output root. To retain run evidence with it, save a run-inclusive 2.6 handoff at that same checkpoint. The earlier copy ends at the recorded revision. Ordinary narrative returns and cases with no itemized events retain their prior formats.
 
 Run `node --test test/desk-change-requests.test.mjs test/desk.test.mjs` to reproduce the independent journal checks and review-cycle boundaries.
+
+### Choose a reviewer who has never owned the case in 2.8
+
+By default a pending recommendation can be reviewed by an operator label different from its current owner. A former owner might have supplied the finding behind the recommendation. When that role overlap matters, the current owner can opt the case into stricter review, either during review or while its recommendation is pending.
+
+```sh
+node bin/aas.mjs desk require-independent-review invoice-17 --actor mira --rev 4 --reason "This case requires a reviewer who has never owned it"
+node bin/aas.mjs desk reviewer-check invoice-17 --actor anne
+node bin/aas.mjs desk reviewer-check invoice-17 --actor tess
+node bin/aas.mjs desk decide invoice-17 --actor tess --rev 5 --reason "Checked the corrected receipt and the recommendation"
+```
+
+Read the current revision with `show` before issuing a write. The policy takes effect at its recorded revision. Ownership at intake and every assignment on this working journal counts, including assignments before activation and assignments during which the owner recorded no findings. Every subsequent `decide`, `return` and `request-changes` checks the proposed reviewer. Reopening, transferring ownership and restoring the same history preserve the rule. A reviewer who has only reviewed the case remains eligible by role. An earlier decision stays valid if that reviewer later becomes an owner.
+
+`reviewer-check` is read-only and works on both policies. An ownership interval includes the revisions at which that label held the case after each event. The contribution list identifies its findings, requests, answers, rebindings, recommendations and itemized answers by revision. Use `audit` to read their content. The report includes the policy activation, observed head, current evidence status and two separate results.
+
+- `role_eligible` reports whether the label passes the applicable ownership rule. A former owner can pass on a default-policy case.
+- `eligible` reports readiness to sign off at the observed head. It also requires a pending recommendation, available journal capacity and matching or unbound evidence. A classified refusal prints the JSON report and exits one. Returns for corrections can still be appropriate when evidence has drifted. The decision command checks the current revision, actor and evidence again and requires a valid reason.
+
+The policy follows the selected working journal. Fork comparison reports protected branches’ excluded owners, including when two branches end with the same current owner. Separately retained branches can have different ownership histories and policies. Local operator labels depend on filesystem access and cannot establish a person’s identity, aliases or work outside this journal. There is no command to remove the rule from a protected history. Activation requires enough journal slots to reach sign-off from the current review state, including outstanding answers and any required finding. Later evidence changes or extra work can consume more slots.
+
+#### Read a protected case after transfer or downgrade
+
+2.8 reads older cases with their existing policy. The first policy activation adds an event that requires 2.8. Backups of protected histories use `operator-history/v4`, and choices use `operator-choice/v4` if either branch is protected. Handoff restores the selected history and checks the saved packets it carries, so use 2.8 to receive a handoff containing such evidence.
+
+For an operator who still uses 2.7, retain a backup and separately held checkpoint **before activation** and restore that earlier pair into a separate store. Preserve a run-inclusive handoff at the same checkpoint when the recipient also needs bound evidence. The earlier state ends before the policy took effect. Unprotected cases keep their earlier formats.
+
+Run `node --test test/desk-independent-review.test.mjs test/desk.test.mjs` to exercise the role and migration boundaries.

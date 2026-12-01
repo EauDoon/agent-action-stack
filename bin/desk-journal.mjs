@@ -12,6 +12,7 @@ const verbs = {
   recommend: ["outcome", "reason"],
   decide: ["reason"],
   return: ["reason"],
+  "require-independent-review": ["reason"],
   "request-changes": ["reason", "items"],
   "address-change": ["return", "item", "text"],
   reopen: ["reason"],
@@ -65,8 +66,39 @@ export function hasChoiceAttestation(events) {
 
 export function historyVersion(events) {
   if (!Array.isArray(events)) return 1;
+  if (events.some(event => event?.verb === "require-independent-review")) return 4;
   if (events.some(event => event?.verb === "request-changes" || event?.verb === "address-change")) return 3;
   return hasChoiceAttestation(events) ? 2 : 1;
+}
+
+export function assignedOwner(event) {
+  if (event.verb === "intake") return event.actor;
+  if (event.verb === "assign") return event.data.to;
+  return null;
+}
+
+const contributionVerbs = new Set(["finding", "request", "answer", "rebind", "recommend", "address-change"]);
+
+// During replay, history may include later events. A reviewer can validly sign
+// before becoming an owner; only the prefix at this decision is relevant.
+export function reviewerRole(state, history, actor) {
+  identifier(actor);
+  const ownership = [], contributions = [];
+  let start = null;
+  for (const event of history.slice(0, state.rev)) {
+    const owner = assignedOwner(event);
+    if (owner !== null) {
+      if (start !== null) ownership.push({ from_rev: start, through_rev: event.rev - 1 });
+      start = owner === actor ? event.rev : null;
+    }
+    if (event.actor === actor && contributionVerbs.has(event.verb)) contributions.push({ rev: event.rev, verb: event.verb });
+  }
+  if (start !== null) ownership.push({ from_rev: start, through_rev: state.rev });
+  const activation = state.independent_review ?? null;
+  let conflict = null;
+  if (state.owner === actor) conflict = "current-owner";
+  else if (activation && ownership.length) conflict = "former-owner";
+  return { policy: activation ? "all-owners" : "current-owner", activation, ownership, contributions, conflict };
 }
 
 export function openChangeCount(state) {
@@ -136,7 +168,6 @@ function reduce(state, event, history) {
   if (Object.hasOwn(data, "reason")) prose(data.reason);
   if (Object.hasOwn(data, "text")) prose(data.text);
   const requireOwner = () => requireThat(actor === state.owner, "Current owner required.");
-  const requireIndependent = () => requireThat(actor !== state.owner, "A second named operator is required.");
   const restartReview = () => {
     state.state = "review";
     state.review_start = rev;
@@ -145,13 +176,24 @@ function reduce(state, event, history) {
   };
   if (verb === "attest-choice") {
     recordAttestation(state, event, history);
+  } else if (verb === "require-independent-review") {
+    requireOwner();
+    requireThat(state.state !== "closed", "Reopen the case before setting its review policy.");
+    requireThat(!state.independent_review, "Independent review is already required.");
+    const freshFinding = state.findings.some(item => item.rev > state.review_start);
+    const needed = state.state === "recommended" ? 1 : 2 + Number(!freshFinding) +
+      openChangeCount(state) + state.requests.filter(item => !item.answer).length;
+    requireThat(rev + needed <= MAX_EVENTS, "Insufficient revisions to finish the current review after activation.");
+    state.independent_review = { rev, actor, reason: data.reason };
   } else if (verb === "reopen") {
     requireOwner();
     requireThat(state.state === "closed", "Only a closed case can reopen.");
     restartReview();
   } else if (verb === "decide" || verb === "return" || verb === "request-changes") {
     requireThat(state.state === "recommended", "A pending recommendation is required.");
-    requireIndependent();
+    const { conflict } = reviewerRole(state, history, actor);
+    requireThat(conflict !== "current-owner", "A second named operator is required.");
+    requireThat(conflict !== "former-owner", "A former owner cannot review this case under its independent review policy.");
     if (verb !== "decide") {
       if (verb === "request-changes") recordChangeRequest(state, event);
       restartReview();
