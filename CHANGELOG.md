@@ -6,6 +6,13 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-01
+
+### Added
+
+- Reviewers can return a pending recommendation with numbered changes. The case retains the original recommendation, reviewer, required items and attributed answers through owner transfers and recovery. Resubmission requires a fresh finding and an answer to every item.
+- Cases and choice packets acquire the v3 format when they contain itemized review events. The operator guide describes how to retain a pre-return copy for 2.6 readers.
+
 ## [2.6.0] - 2026-12-01
 
 ### Added
@@ -455,7 +462,8 @@ Requires Node.js 20+ and Python 3.11+.
 - A refund policy fixture with passing and failing responses, and a
   bootstrap script that clones the three public components into `deps/`.
 
-[Unreleased]: https://github.com/EauDoon/agent-action-stack/compare/v2.6.0...HEAD
+[Unreleased]: https://github.com/EauDoon/agent-action-stack/compare/v2.7.0...HEAD
+[2.7.0]: https://github.com/EauDoon/agent-action-stack/compare/v2.6.0...v2.7.0
 [2.6.0]: https://github.com/EauDoon/agent-action-stack/compare/v2.5.0...v2.6.0
 [2.5.0]: https://github.com/EauDoon/agent-action-stack/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/EauDoon/agent-action-stack/compare/v2.3.0...v2.4.0
