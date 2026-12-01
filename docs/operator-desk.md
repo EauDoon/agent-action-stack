@@ -275,3 +275,28 @@ The policy follows the selected working journal. Fork comparison reports protect
 For an operator who still uses 2.7, retain a backup and separately held checkpoint **before activation** and restore that earlier pair into a separate store. Preserve a run-inclusive handoff at the same checkpoint when the recipient also needs bound evidence. The earlier state ends before the policy took effect. Unprotected cases keep their earlier formats.
 
 Run `node --test test/desk-independent-review.test.mjs test/desk.test.mjs` to exercise the role and migration boundaries.
+
+### Staff a review shift in 2.9
+
+Two pending cases can each have an eligible reviewer while competing for the same person's last slot. For example, Anne can review either invoice, and Bea can review only the first because she previously owned the second. With one slot each, assigning the first invoice to Bea preserves Anne's slot for the second.
+
+Save a UTF-8 roster file such as `shift.json`. Each capacity is the number of distinct recommendations that operator can review during this shift.
+
+```json
+{"reviewers":[{"actor":"anne","capacity":1},{"actor":"bea","capacity":1}]}
+```
+
+```sh
+node bin/aas.mjs desk plan-reviews --root cases --roster shift.json
+node bin/aas.mjs desk plan-reviews --root cases --roster shift.json --expect PLAN
+```
+
+The first command reads the local store and returns the proposed reviewer and observed revision for each pending recommendation. The roster accepts 1–16 distinct portable labels with integer capacities of 1–16. The planner can scan a store containing up to 128 recognized case IDs, including closed and in-review cases. A larger store fails before any partial result is issued.
+
+A case is eligible only if its evidence, journal capacity and reviewer role pass the sign-off checks. The planner first maximizes the number of covered cases. Among sets of that size, it prefers inclusion of cases in high, normal and low priority order, then by ascending case ID. Changing the order of reviewers in the roster file leaves the plan unchanged. The `reason` field distinguishes exhausted eligible capacity, no eligible reviewer, evidence problems and a full journal. `reviewer-check` can explain an individual role conflict.
+
+A readable but blocked case still participates in a complete assessment. If a journal cannot be read, its ID appears in `unavailable`; the assignments for known cases are provisional, `complete` is false and `plan` is null. Repair or recover the journal and plan again for complete coverage. A missing or empty local store yields an empty plan.
+
+Replace `PLAN` with the digest from the complete first result. The second command reruns the scan and fails if the roster, recognized case IDs, observed heads or pending evidence observations have changed. Each read observes local files at that time. Other processes may update a case during or after the scan. The planner writes no cases and reserves no reviewers. Before recording an individual decision, the reviewer should examine the evidence and use the ordinary `decide` command with the observed revision and their own reason. That command enforces the current case gates.
+
+The planner uses the existing journal and evidence formats. A clean store restored using backups or handoffs can be planned locally. A 2.8 reader can continue its existing cases after planning. To reproduce the staffing comparisons, run `node --test test/desk-review-shift.test.mjs test/desk.test.mjs`.

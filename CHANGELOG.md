@@ -6,6 +6,12 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-01
+
+### Added
+
+- Plan an offline review shift across pending recommendations using a capacity-limited roster. The planner finds the largest feasible set, gives priority to higher-priority cases when capacity is insufficient, and reports why each uncovered case is waiting. Recheck a complete plan against the current store before sign-off.
+
 ## [2.8.0] - 2026-12-01
 
 ### Added
@@ -469,7 +475,8 @@ Requires Node.js 20+ and Python 3.11+.
 - A refund policy fixture with passing and failing responses, and a
   bootstrap script that clones the three public components into `deps/`.
 
-[Unreleased]: https://github.com/EauDoon/agent-action-stack/compare/v2.8.0...HEAD
+[Unreleased]: https://github.com/EauDoon/agent-action-stack/compare/v2.9.0...HEAD
+[2.9.0]: https://github.com/EauDoon/agent-action-stack/compare/v2.8.0...v2.9.0
 [2.8.0]: https://github.com/EauDoon/agent-action-stack/compare/v2.7.0...v2.8.0
 [2.7.0]: https://github.com/EauDoon/agent-action-stack/compare/v2.6.0...v2.7.0
 [2.6.0]: https://github.com/EauDoon/agent-action-stack/compare/v2.5.0...v2.6.0
