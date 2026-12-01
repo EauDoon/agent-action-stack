@@ -6,6 +6,13 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-12-01
+
+### Added
+
+- Case owners can require reviewers who have never owned the case. The rule applies to decisions, narrative returns and itemized returns, including after reassignment or restore. Inspect an operator label’s ownership intervals, contribution revisions and sign-off readiness before selecting a reviewer.
+- Protected histories and choice packets containing them use v4. Existing cases keep their current review rule and portable formats.
+
 ## [2.7.0] - 2026-12-01
 
 ### Added
@@ -462,7 +469,8 @@ Requires Node.js 20+ and Python 3.11+.
 - A refund policy fixture with passing and failing responses, and a
   bootstrap script that clones the three public components into `deps/`.
 
-[Unreleased]: https://github.com/EauDoon/agent-action-stack/compare/v2.7.0...HEAD
+[Unreleased]: https://github.com/EauDoon/agent-action-stack/compare/v2.8.0...HEAD
+[2.8.0]: https://github.com/EauDoon/agent-action-stack/compare/v2.7.0...v2.8.0
 [2.7.0]: https://github.com/EauDoon/agent-action-stack/compare/v2.6.0...v2.7.0
 [2.6.0]: https://github.com/EauDoon/agent-action-stack/compare/v2.5.0...v2.6.0
 [2.5.0]: https://github.com/EauDoon/agent-action-stack/compare/v2.4.0...v2.5.0
