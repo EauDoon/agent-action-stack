@@ -59,6 +59,8 @@ When a reviewer needs specific answers before sign-off, `desk request-changes` r
 
 When a case needs a reviewer who has never owned it, its current owner can use `desk require-independent-review`. Use `desk reviewer-check` to inspect a proposed reviewer’s ownership and readiness before asking them to sign off.
 
+Use `desk plan-reviews` to staff pending recommendations across a local store. Supply reviewer labels and the number of reviews each can take. The planner accounts for role conflicts, evidence drift, priority and available capacity.
+
 For the complete decision journey, evidence drift checks, migration, trust limits and recovery commands, see the [operator desk guide](docs/operator-desk.md).
 
 ## Libraries used

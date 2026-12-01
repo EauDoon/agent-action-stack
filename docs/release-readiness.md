@@ -9,9 +9,9 @@ evidence for their stated commits, not current runtime or test-count claims.
 Local checks may install dependencies and write caches or temporary files; see
 [local write targets](architecture.md#local-write-targets).
 
-## Operator desk candidate, 2.8.0
+## Operator desk candidate, 2.9.0
 
-The package version identifies the source candidate. The normal CI gate runs the journal regressions, fresh-process operator journey and checkpoint recovery, fork reconciliation, live continuity, portable handoff, bound-run recovery, reviewed evidence correction itemized reviewer returns and reviewer independence tests. Test the Node.js floor on Windows and Ubuntu. Verify legacy offline replay alongside the new decision workflow. The [operator guide](operator-desk.md) records the migration and individual acceptance targets.
+The package version identifies the source candidate. The normal CI gate runs the journal regressions, fresh-process operator journey and checkpoint recovery, fork reconciliation, live continuity, portable handoff, bound-run recovery, reviewed evidence correction itemized reviewer returns and reviewer independence and cross-case staffing tests. Test the Node.js floor on Windows and Ubuntu. Verify legacy offline replay alongside the new decision workflow. The [operator guide](operator-desk.md) records the migration and individual acceptance targets.
 
 Limit exported case summaries to the supported settings and response-file metadata. Run both JSON and Markdown inspection against a file-backed fixture, confirm raw input stays out, and run the existing integration and Chromium suites with the locked dependencies.
 
