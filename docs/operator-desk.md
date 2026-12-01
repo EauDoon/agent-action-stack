@@ -174,6 +174,28 @@ node bin/aas.mjs desk trace-choice invoice-17 --root received-store --file recei
 
 The archive's checkpoint chain authenticates the recovered packet references relative to the separately trusted final tip. Derived checkpoint files enable the ordinary packet inspection commands. A nested choice occurring only on an alternate branch can be inspected using `desk inspect-choice`; the working case need not descend from that nested choice. Packing a restored case defaults to its `handoff-evidence/` directory. Capture a fresh final checkpoint after further work.
 
-The handoff covers decision journals and their choice evidence. If the case binds a separate saved run, transfer those original run artifacts separately and inspect `drift`. The handoff does not authenticate human identities, substantiate the underlying claim, or establish whether another copy advanced after the checkpoint. Restored journals retain the same 2.3 formats. The archive commands require 2.4.
+The default v1 handoff covers decision journals and their choice evidence. For a separate saved run, use the run-inclusive mode below or transfer that run separately and inspect `drift`. The handoff does not authenticate human identities, substantiate the underlying claim, or establish whether another copy advanced after the checkpoint. Restored journals retain the same 2.3 formats. The archive commands require 2.4.
 
 Run `node --test test/desk-handoff.test.mjs test/desk.test.mjs` for the handoff journeys and boundary checks.
+
+### Resume a run-bound review after transfer in 2.5
+
+A journal-and-choice handoff can pass every 2.4 check while the clean recipient lacks the original saved run. In that situation `desk drift` reports `missing`, and the normal recommendation gate refuses the case. To transfer bound run contents, opt in at the sender. The ordinary 2.4 packing command continues to produce the same v1 archive.
+
+```sh
+node bin/aas.mjs desk checkpoint invoice-17 --root working > trusted-final.json
+node bin/aas.mjs desk pack-handoff invoice-17 --root working --checkpoint trusted-final.json --include-runs --out invoice-17.with-runs.json
+node bin/aas.mjs desk check-handoff invoice-17 --file invoice-17.with-runs.json --checkpoint trusted-final.json --require-runs
+node bin/aas.mjs desk restore-handoff invoice-17 --file invoice-17.with-runs.json --checkpoint trusted-final.json --require-runs --into received-store
+node bin/aas.mjs desk drift invoice-17 --root received-store
+```
+
+Retain the final checkpoint independently. The run-inclusive v2 archive binds each source to the run ID and SHA-256 recorded at intake or rebind. It follows every verified choice journal, including dissenting branches and superseded bindings. The sender's **active** saved run must be available in its native store and export to the recorded digest. A saved historical copy cannot conceal a missing or changed active source. For a superseded version that the native store can no longer export, supply the exact earlier export as `<sha256>.json` in `--run-bundles DIRECTORY`. The default snapshot directory is `handoff-runs/` under the working root. Capture such exports before replacing an earlier run.
+
+The receiver checks each manifest, report and referenced stage record against the digest. Extra or missing sources fail the handoff. Active files must have distinct, portable names. Recovery stages a fresh store, writes the active version under `runs/<run-id>/`, and re-exports it before publishing. All versions, including superseded content sharing the same run ID, are available as portable JSON at `handoff-runs/<sha256>.json`. These stored snapshots allow onward packing with the same independent checkpoint. A historical version is never installed over the active one.
+
+The report's `run_evidence.current` identifies the installed active binding, if one exists. `versions` lists each covered run ID and digest. For an unbound case, complete coverage can have an empty list. `--require-runs` refuses a v1 archive for recipients who need the run-inclusive guarantee. Without it, 2.5 accepts both archive versions and still fully validates any v2 package. The existing 16 MiB archive limit applies to the whole transfer; it supports up to 64 distinct bound run versions in addition to the existing choice-packet limit. Each run must fit the ordinary saved-run export limit of 1 MiB.
+
+The digest covers the serialized exported JSON, including field order. File whitespace may change on reconstruction. Packing reads only referenced saved JSON documents and leaves sibling files, unrelated runs and third-party instructions untouched. It does not verify receipts, rerun a stage, or establish source truth. Recipients should retain the checkpoint and independently inspect the evidence when judging a case.
+
+Run `node --test test/desk-run-handoff.test.mjs test/desk.test.mjs` to reproduce the differing-version, dissenting-source, clean-restoration and refusal checks.

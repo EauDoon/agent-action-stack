@@ -5,6 +5,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { CHILD_JSON_LIMIT, exportRunBundle, isValidRunId, readBoundedCaseJson, UsageError } from "./aas.mjs";
 import { advanceVerified, digest, hasChoiceAttestation, identifier, makeEvent, MAX_EVENTS, portableId, PRIORITIES, replay, STATES } from "./desk-journal.mjs";
 
+import { referencedRuns, runDocuments, RUN_HANDOFF_SCHEMA } from "./desk-run-handoff.mjs";
 import { collectEvidence, HANDOFF_BYTES, HANDOFF_SCHEMA, makeArchive, PACKET_BYTES, requireExactTip } from "./desk-handoff.mjs";
 import { choiceProvenance, compareHistories, makeChoice, traceChoice, verifyChoice } from "./desk-reconciliation.mjs";
 
@@ -16,8 +17,8 @@ const pendingFile = /^\.pending-[a-f0-9-]{36}$/;
 const forkInputs = ["left", "right", "anchor"];
 const choiceInputs = ["file", "anchor", "receipt"];
 const fields = {
-  "pack-handoff": ["checkpoint", "evidence?", "out"],
-  "check-handoff": ["file", "checkpoint"], "restore-handoff": ["file", "checkpoint", "into"],
+  "pack-handoff": ["checkpoint", "evidence?", "include-runs?", "run-bundles?", "out"],
+  "check-handoff": ["file", "checkpoint", "require-runs?"], "restore-handoff": ["file", "checkpoint", "require-runs?", "into"],
   reconcile: forkInputs, choose: [...forkInputs, "expect", "keep", "actor", "reason", "out"],
   "inspect-choice": choiceInputs, "recover-choice": choiceInputs, "trace-choice": choiceInputs,
   "attest-choice": [...choiceInputs, "expect-head", "actor"],
@@ -43,7 +44,7 @@ function parse(args) {
       Object.hasOwn(opts, key)) {
       throw new UsageError("Invalid, repeated or missing desk option.");
     }
-    if (key === "allow-extension") opts[key] = true;
+    if (["allow-extension", "include-runs", "require-runs"].includes(key)) opts[key] = true;
     else {
       if (!tokens[i + 1] || tokens[i + 1].startsWith("--")) throw new UsageError("Missing value for --" + key);
       opts[key] = tokens[++i];
@@ -53,6 +54,7 @@ function parse(args) {
     if (!field.endsWith("?") && !Object.hasOwn(opts, field)) throw new UsageError("Required option --" + field);
   }
   if (opts["allow-extension"] && !opts.anchor) throw new UsageError("--allow-extension requires --anchor.");
+  if (opts["run-bundles"] && !opts["include-runs"]) throw new UsageError("--run-bundles requires --include-runs.");
   for (const key of ["rev", "limit", "request"]) {
     if (Object.hasOwn(opts, key)) {
       if (!/^[1-9][0-9]{0,2}$/.test(opts[key])) throw new UsageError("Expected a positive integer for --" + key);
@@ -322,13 +324,55 @@ function choiceCommand(verb, store, id, opts) {
 }
 
 function requireOutsideManagedStore(root, target) {
-  const directories = ["operator-desk", "runs", "handoff-evidence"];
+  const directories = ["operator-desk", "runs", "handoff-evidence", "handoff-runs"];
   if (directories.some(name => containsPath(join(root, name), target))) {
     throw new Error("Choose an output outside the managed journal and evidence directories.");
   }
 }
 
-function restoreHandoff(target, archive) {
+function boundSnapshots(root, snapshotDir, versions, current) {
+  const runs = Object.create(null);
+  let bytes = 0;
+  for (const binding of versions) {
+    let bundle;
+    if (binding.sha256 !== current?.sha256) {
+      try { bundle = readDocument(join(snapshotDir, binding.sha256 + ".json")); }
+      catch (error) { if (error.code !== "ENOENT") throw error; }
+    }
+    // The active version must still match the operator's actual working store.
+    if (bundle === undefined) bundle = exportRunBundle(binding.run, { outputRoot: root });
+    runDocuments(bundle, binding);
+    bytes += Buffer.byteLength(JSON.stringify(bundle));
+    if (bytes > HANDOFF_BYTES) throw new Error("Bound runs exceed the handoff byte limit.");
+    runs[binding.sha256] = bundle;
+  }
+  return runs;
+}
+
+function restoreRuns(stage, runs, current) {
+  const snapshots = join(stage, "handoff-runs");
+  mkdirSync(snapshots, { mode: 0o700 });
+  for (const [hash, bundle] of Object.entries(runs)) writeEvent(join(snapshots, hash + ".json"), bundle);
+  syncDirectory(snapshots);
+  if (!current) return;
+  const runDir = join(stage, "runs", current.run);
+  directory(runDir, true);
+  const dirs = new Set();
+  for (const [path, value] of runDocuments(runs[current.sha256], current)) {
+    const target = join(runDir, path);
+    directory(dirname(target), true);
+    writeEvent(target, value);
+    dirs.add(dirname(target));
+  }
+  for (const dir of dirs) syncDirectory(dir);
+  syncDirectory(runDir);
+  syncDirectory(dirname(runDir));
+  if (digest(exportRunBundle(current.run, { outputRoot: stage })) !== current.sha256) {
+    throw new Error("Recovered run does not reproduce its original export.");
+  }
+}
+
+function restoreHandoff(target, archive, current) {
   const destination = resolve(target), parent = dirname(destination);
   directory(parent);
   if (lstatSync(destination, { throwIfNoEntry: false })) throw new Error("Handoff destination must be a new output root.");
@@ -343,6 +387,7 @@ function restoreHandoff(target, archive) {
         { schema: checkpointSchema, id: archive.id, rev: packet.anchor.rev, head: packet.anchor.head });
     }
     syncDirectory(evidence);
+    if (archive.runs) restoreRuns(stage, archive.runs, current);
     syncDirectory(stage);
     renameSync(stage, destination);
     syncDirectory(parent);
@@ -351,34 +396,54 @@ function restoreHandoff(target, archive) {
 
 function handoffCommand(verb, root, id, opts) {
   const final = readCheckpoint(opts.checkpoint, id);
-  let packets;
+  let packets, runEvidence;
   if (verb === "pack-handoff") {
     const events = readHistory(join(root, "operator-desk"), id);
     const state = replay(id, events);
     requireExactTip(state, final);
     const evidence = resolve(opts.evidence ?? join(root, "handoff-evidence"));
     packets = collectEvidence(state, receipt => readDocument(join(evidence, receipt + ".json"), PACKET_BYTES));
-    const archive = makeArchive(historyBackup(state, events), packets);
+    const history = historyBackup(state, events);
+    let runs;
+    if (opts["include-runs"]) {
+      const versions = referencedRuns(history, packets);
+      runs = boundSnapshots(root, resolve(opts["run-bundles"] ?? join(root, "handoff-runs")), versions, state.source);
+      runEvidence = { current: state.source, versions };
+    }
+    const archive = makeArchive(history, packets, runs);
     const target = resolve(opts.out);
     requireOutsideManagedStore(root, target);
     directory(dirname(target));
     publishExclusive(target, archive, "Handoff archive already exists.");
   } else {
     const archive = readDocument(opts.file, HANDOFF_BYTES);
-    if (!archive || Object.keys(archive).sort().join(",") !== "history,id,packets,schema" ||
-      archive.schema !== HANDOFF_SCHEMA || archive.id !== id || !archive.packets ||
+    const withRuns = archive?.schema === RUN_HANDOFF_SCHEMA;
+    const expectedKeys = withRuns ? "history,id,packets,runs,schema" : "history,id,packets,schema";
+    if (!archive || Object.keys(archive).sort().join(",") !== expectedKeys ||
+      (!withRuns && archive.schema !== HANDOFF_SCHEMA) || archive.id !== id || !archive.packets ||
       Object.getPrototypeOf(archive.packets) !== Object.prototype) throw new Error("Invalid handoff envelope.");
     const { state } = validateBackup(id, archive.history);
     if (Buffer.byteLength(JSON.stringify(archive.history)) + 1 > CHILD_JSON_LIMIT) throw new Error("Working backup exceeds 1 MiB.");
     requireExactTip(state, final);
     packets = collectEvidence(state, receipt => Object.hasOwn(archive.packets, receipt) ? archive.packets[receipt] : null);
     if (Object.keys(packets).length !== Object.keys(archive.packets).length) throw new Error("Unreferenced choice evidence in handoff.");
+    if (!withRuns && opts["require-runs"]) throw new Error("Run-inclusive handoff required.");
+    if (withRuns) {
+      if (!archive.runs || Object.getPrototypeOf(archive.runs) !== Object.prototype) throw new Error("Invalid saved-run collection.");
+      const versions = referencedRuns(archive.history, packets);
+      if (Object.keys(archive.runs).length !== versions.length) throw new Error("Missing or unreferenced saved run.");
+      for (const binding of versions) {
+        if (!Object.hasOwn(archive.runs, binding.sha256)) throw new Error("Missing bound run version.");
+        runDocuments(archive.runs[binding.sha256], binding);
+      }
+      runEvidence = { current: state.source, versions };
+    }
     if (verb === "restore-handoff") {
       requireOutsideManagedStore(root, resolve(opts.into));
-      restoreHandoff(opts.into, archive);
+      restoreHandoff(opts.into, archive, state.source);
     }
   }
-  return { id, rev: final.rev, head: final.head, receipts: Object.keys(packets).sort() };
+  return { id, rev: final.rev, head: final.head, receipts: Object.keys(packets).sort(), ...(runEvidence ? { run_evidence: runEvidence } : {}) };
 }
 
 export function runDesk(args, outputRoot) {
@@ -449,9 +514,9 @@ export function deskHelp() {
     "choose ID --left BACKUP --right BACKUP --anchor CHECKPOINT --expect PLAN --keep HEAD --actor NAME --reason TEXT --out NEW_FILE",
     "inspect-choice | recover-choice | trace-choice ID --file PACKET --anchor CHECKPOINT --receipt HASH",
     "attest-choice ID --file PACKET --anchor CHECKPOINT --receipt HASH --expect-head CURRENT_HEAD --actor OWNER",
-    "pack-handoff ID --checkpoint FINAL --out NEW_ARCHIVE [--evidence PACKET_DIRECTORY]",
-    "check-handoff ID --file ARCHIVE --checkpoint FINAL",
-    "restore-handoff ID --file ARCHIVE --checkpoint FINAL --into NEW_OUTPUT_ROOT",
+    "pack-handoff ID --checkpoint FINAL --out NEW_ARCHIVE [--evidence PACKET_DIRECTORY] [--include-runs [--run-bundles SNAPSHOT_DIRECTORY]]",
+    "check-handoff ID --file ARCHIVE --checkpoint FINAL [--require-runs]",
+    "restore-handoff ID --file ARCHIVE --checkpoint FINAL --into NEW_OUTPUT_ROOT [--require-runs]",
     "All changes below require ID, --actor NAME and --rev CURRENT.",
     "assign --to NAME                        finding | request --text TEXT",
     "answer --request REQUEST_REV --text TEXT",

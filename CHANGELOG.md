@@ -6,6 +6,13 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-01
+
+### Added
+
+- Opt in to a handoff that includes the saved runs bound by the journal and its fork evidence. Validate each content digest, retain superseded versions and dissenting sources, and restore the active source in the conventional run store so review can continue.
+- Recipients can require run coverage when checking or restoring. The default journal-and-choice archive stays compatible with 2.4.
+
 ## [2.4.0] - 2026-11-30
 
 ### Added
@@ -442,7 +449,8 @@ Requires Node.js 20+ and Python 3.11+.
 - A refund policy fixture with passing and failing responses, and a
   bootstrap script that clones the three public components into `deps/`.
 
-[Unreleased]: https://github.com/EauDoon/agent-action-stack/compare/v2.4.0...HEAD
+[Unreleased]: https://github.com/EauDoon/agent-action-stack/compare/v2.5.0...HEAD
+[2.5.0]: https://github.com/EauDoon/agent-action-stack/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/EauDoon/agent-action-stack/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/EauDoon/agent-action-stack/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/EauDoon/agent-action-stack/compare/v2.1.0...v2.2.0
