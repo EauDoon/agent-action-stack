@@ -240,6 +240,16 @@ node bin/aas.mjs desk decide invoice-17 --actor mira --rev 8 --reason "Compared 
 
 Changing owners or rebinding evidence preserves outstanding and answered items. A new recommendation requires all answers, a fresh finding for the current review cycle, resolved ordinary information requests and eligible evidence. A different operator label must still sign off. Labels rely on local access to the store. Before accepting an itemized return, the desk checks that its 256-event budget can fit its answers, a finding, a recommendation and a decision. Additional work can consume that space. The journal also enforces an 8 KiB maximum per new event.
 
+The same read-only command reports both narrative and itemized objections in `returns`, in journal order. Each entry identifies the reviewer's reason and the revision that raised it. Read `status` to see who has acted since then.
+
+| Status | Recorded evidence |
+| --- | --- |
+| `awaiting-resubmission` | The owner has yet to submit a new recommendation after this return. |
+| `awaiting-case-decision` | `resubmitted_rev` identifies the next recommendation. A case decision is still pending for this review cycle. |
+| `closed-with-case` | `decision` identifies the revision and actor who closed this case cycle. A later reopen preserves that record. |
+
+`open_items` counts unanswered numbered items. It can be zero while a narrative return still needs a response or a resubmission still needs sign-off. A closing decision records case-level judgment. The journal has no separate reviewer-acceptance event for an individual item.
+
 #### Read an itemized case after transfer or downgrade
 
 A 2.7 reader can use existing journals, backups, choices and handoffs. On the first itemized return, the working journal gains an event that 2.6 cannot replay. Backups of such histories use `operator-history/v3`. Choices use `operator-choice/v3` if either branch carries an itemized event. Handoffs preserve these nested formats. Receiving operators need 2.7 for itemized cases, including partially answered rounds. Restore in a fresh output directory and use `desk changes` there to pick up the unanswered items.

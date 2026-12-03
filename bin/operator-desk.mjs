@@ -255,6 +255,31 @@ function reviewShift(root, store, opts) {
   return planReviewShift(roster, cases, observed, unavailable, opts.expect);
 }
 
+// Use verified events so ordinary narrative returns and older journal formats are included.
+function reviewReturns(events) {
+  const returns = [];
+  let firstUnclosed = 0;
+  for (const { rev, verb, actor, data } of events) {
+    if (verb === "return" || verb === "request-changes") {
+      returns.push({ rev, kind: verb, actor, reason: data.reason, status: "awaiting-resubmission",
+        resubmitted_rev: null, decision: null });
+    } else if (verb === "recommend") {
+      const last = returns.at(-1);
+      if (last?.status === "awaiting-resubmission") {
+        last.status = "awaiting-case-decision";
+        last.resubmitted_rev = rev;
+      }
+    } else if (verb === "decide") {
+      for (; firstUnclosed < returns.length; firstUnclosed++) {
+        const row = returns[firstUnclosed];
+        row.status = "closed-with-case";
+        row.decision = { rev, actor };
+      }
+    }
+  }
+  return returns;
+}
+
 function queue(store, opts) {
   if (opts.owner) identifier(opts.owner);
   if (opts.after) identifier(opts.after);
@@ -570,7 +595,7 @@ export function runDesk(args, outputRoot) {
   if (verb === "show") return state;
   if (verb === "reviewer-check") return reviewerCheck(root, state, events, opts.actor);
   if (verb === "changes") return { id, rev: state.rev, head: state.head, owner: state.owner,
-    open_items: openChangeCount(state), rounds: state.change_rounds ?? [] };
+    open_items: openChangeCount(state), rounds: state.change_rounds ?? [], returns: reviewReturns(events) };
   if (verb === "checkpoint") return checkpoint(state);
   if (verb === "drift") return assess(root, state);
   if (verb === "audit") return { id, rev: state.rev, head: state.head, events };
@@ -622,7 +647,7 @@ export function deskHelp() {
     "review-rebind ID --run RUN [--baseline ORIGINAL_EXPORT]",
     "apply-rebind ID --run RUN [--baseline ORIGINAL_EXPORT] --expect PLAN --actor OWNER --reason TEXT",
     "reviewer-check ID --actor NAME     Show role history and sign-off readiness",
-    "changes ID     Show all reviewer items, answers and pending count",
+    "changes ID     Show reviewer returns, case decisions, item answers and pending count",
     "All changes below require ID, --actor NAME and --rev CURRENT.",
     "assign --to NAME                        finding | request --text TEXT",
     "answer --request REQUEST_REV --text TEXT",
