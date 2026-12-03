@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `desk changes` now includes narrative returns and distinguishes pending responses, resubmissions and recorded case decisions across reopened reviews.
+
 ## [2.9.0] - 2026-12-01
 
 ### Added
