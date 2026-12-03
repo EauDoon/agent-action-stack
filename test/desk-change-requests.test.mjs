@@ -180,3 +180,56 @@ test("request-change intake admits eight distinct items and rejects an invalid f
   assert.equal(rows.open_items, valid.length);
   assert.deepEqual(rows.rounds[0].items.map(i => [i.number, i.text]), valid.map((v, i) => [i + 1, v]));
 });
+
+test("changes distinguishes unresolved returns from earlier decisions across a reopened case", async t => {
+  const dir = await temp(t), root = join(dir, "sender");
+  await pending(root);
+  const reason = "Explain the adjustment";
+  await ok(root, "return", ...edit("bea", 3), "--reason", reason);
+  const initial = await ok(root, "changes");
+  assert.equal(initial.open_items, 0);
+  const original = { rev: 4, kind: "return", actor: "bea", reason };
+  assert.deepEqual(initial.returns, [
+    { ...original, status: "awaiting-resubmission", resubmitted_rev: null, decision: null },
+  ]);
+
+  await ok(root, "finding", ...edit("ian", 4), "--text", "Reviewed the supporting note");
+  await ok(root, "recommend", ...recommend("ian", 5));
+  const resubmitted = await ok(root, "changes");
+  assert.deepEqual(resubmitted.returns[0], {
+    ...original, status: "awaiting-case-decision", resubmitted_rev: 6, decision: null,
+  });
+  await ok(root, "request-changes", ...edit("afi", 6), "--reason", reason, "--item", "Name the second source");
+  await ok(root, "address-change", ...address("ian", 7, 7, 1, "Synthetic note B"));
+  const answered = await ok(root, "changes");
+  assert.equal(answered.open_items, 0);
+  assert.deepEqual(answered.returns.map(row => row.status), ["awaiting-case-decision", "awaiting-resubmission"]);
+  await ok(root, "finding", ...edit("ian", 8), "--text", "Checked both notes");
+  await ok(root, "recommend", ...recommend("ian", 9));
+  await ok(root, "decide", ...edit("bea", 10), "--reason", "Reviewed both rounds");
+  await ok(root, "reopen", ...edit("ian", 11), "--reason", "New material");
+  await ok(root, "finding", ...edit("ian", 12), "--text", "Rechecked new material");
+  await ok(root, "recommend", ...recommend("ian", 13));
+  await ok(root, "return", ...edit("bea", 14), "--reason", reason);
+
+  const prior = await history(root);
+  const report = await ok(root, "changes");
+  assert.deepEqual(report.returns.map(row => [row.rev, row.kind, row.status, row.resubmitted_rev, row.decision]), [
+    [4, "return", "closed-with-case", 6, { rev: 11, actor: "bea" }],
+    [7, "request-changes", "closed-with-case", 10, { rev: 11, actor: "bea" }],
+    [15, "return", "awaiting-resubmission", null, null],
+  ]);
+  assert.deepEqual(await history(root), prior);
+
+  const backup = await save(join(dir, "backup.json"), await ok(root, "backup"));
+  const restored = join(dir, "restored");
+  await ok(restored, "restore", "--file", backup);
+  assert.deepEqual(await ok(restored, "changes"), report);
+  const archivedEvent = join(restored, "operator-desk", id, (await readdir(join(restored, "operator-desk", id))).sort()[3]);
+  const damaged = JSON.parse(await readFile(archivedEvent, "utf8"));
+  damaged.data.reason = "Unverified edit";
+  const altered = JSON.stringify(damaged);
+  await writeFile(archivedEvent, altered);
+  await rejected(restored, "changes");
+  assert.equal(await readFile(archivedEvent, "utf8"), altered);
+});
