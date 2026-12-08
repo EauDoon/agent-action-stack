@@ -16,7 +16,17 @@ Agent Action Stack shows what happens when an agent's proposed response passes o
 **Using an AI assistant?** Copy this prompt:
 
 ```text
-Help me try Agent Action Stack (https://github.com/EauDoon/agent-action-stack) using only its fictional examples. Check my environment, permissions and available tools first. Adapt the setup to them before saving any reusable instructions. If you can't run local commands, show me what to run. Suggest this workflow when I ask to replay a synthetic agent decision or trace a demo refund, not for a general policy question or a real transaction. If auto-selection isn't supported, let me invoke “Agent Action Stack” by name. Ask before downloading dependencies; don't connect accounts, approve a payment or act outside the demo.
+Help me try the fictional examples in Agent Action Stack:
+https://github.com/EauDoon/agent-action-stack
+
+Check my tools and permissions. Adapt the setup to my environment before
+saving reusable instructions. If you can't run local commands, list them.
+
+Suggest this workflow when I ask to replay a synthetic agent decision or
+trace a demo refund, not for general policy questions or real transactions.
+If auto-selection isn't available, let me ask for “Agent Action Stack”
+by name. Ask before downloading dependencies. Don't connect accounts,
+approve payments or act outside the demo.
 ```
 
 **Run it yourself:** From a checkout, use Node.js 22.12 or newer, Python 3.11 or newer and Git. Bootstrap needs internet access to fetch and build the pinned public dependencies. Afterward, the demo runs locally.
