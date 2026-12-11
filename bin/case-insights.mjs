@@ -4,6 +4,7 @@ import {UsageError, isValidRunId} from './aas.mjs';
 
 const COMPONENTS = ['constitutional-agent-testbench','consequence-rail','mandatebound'];
 const STAGES = ['decide','act','prove'];
+const STAGE_STATUSES = ['passed','failed','error','skipped'];
 const bucket = (s, labels) => labels.includes(s) ? s : 'unknown';
 const count = (obj, k) => { obj[k] = (obj[k] ?? 0) + 1; };
 const rate = (numerator, denominator) => ({numerator, denominator,
@@ -14,15 +15,27 @@ export function analyzePage(page) {
   const pins=new Map(COMPONENTS.map(c=>[c,new Set()]));
   const actions=new Map(), cohort={}, triage=[];
   let errors=0, refusals=0, active=0, compensated=0, badArtifacts=0, dated=0;
+  let recordedExits=0, recordedDecisions=0;
   for(const row of page.cases){
     const d=bucket(row.domain,['refund','inventory']);
     const o=row.outcome===null?'none':bucket(row.outcome,['settled','compensated','disputed']);
     count(domains,d); count(outcomes,o); count(modes,row.prove_mode===null?'none':bucket(row.prove_mode,['rail-review','simulate']));
     cohort[d]??={}; count(cohort[d],o);
-    for(const s of STAGES) count(stages[s],bucket(row.stages[s],['passed','failed','error','skipped']));
+    for(const s of STAGES) count(stages[s],bucket(row.stages[s],STAGE_STATUSES));
     const flags=[];
-    if(row.exit_code!==null && row.exit_code!==0){errors++;flags.push('nonzero-exit');}
-    if(row.exit_code===0 && row.stages.decide==='failed' && row.stages.act==='skipped'){refusals++;}
+    if (Number.isSafeInteger(row.exit_code)) {
+      recordedExits++;
+      if (row.exit_code !== 0) {
+        errors++;
+        flags.push('nonzero-exit');
+      }
+      if (STAGE_STATUSES.includes(row.stages.decide) && STAGE_STATUSES.includes(row.stages.act)) {
+        recordedDecisions++;
+        if (row.exit_code === 0 && row.stages.decide === 'failed' && row.stages.act === 'skipped') refusals++;
+      }
+    } else {
+      flags.push('unknown-exit-code');
+    }
     if(['settled','compensated','disputed'].includes(o)){active++;if(o==='compensated')compensated++;}
     if(row.artifacts_unreadable.length){badArtifacts++;flags.push('unreadable-stage-artifact');}
     if(o==='disputed')flags.push('disputed');
@@ -44,7 +57,7 @@ export function analyzePage(page) {
   return {schema:'agent-action-stack.insights/v1', scanned:page.scanned, readable, next_cursor:page.next_cursor,
     coverage:rate(readable,page.scanned), readable_cases_with_unreadable_stage:badArtifacts,
     results:{outcomes,domains,by_domain:cohort,stage_statuses:stages,prove_modes:modes},
-    measures:{policy_stop:rate(refusals,readable),nonzero_exit:rate(errors,readable),
+    measures:{policy_stop:rate(refusals,recordedDecisions),nonzero_exit:rate(errors,recordedExits),
       compensation_among_recorded_outcomes:rate(compensated,active)},
     days_utc:Object.fromEntries(Object.entries(days).sort()), missing_canonical_timestamp:readable-dated,
     recorded_component_revision_counts:Object.fromEntries([...pins].map(([n,s])=>[n,s.size])),
@@ -73,7 +86,7 @@ export function runInsights(args, outputRoot) {
     }
   }
   const report=analyzePage(listCasePage({outputRoot,...opt}, pages));
-  if(pages > 1) report.limitations='Bounded history window of recorded metadata; rates count readable runs and repeated IDs are grouped across the full window.';
+  if(pages > 1) report.limitations='Rates use the recorded inputs for each measure. Repeated IDs are grouped across the selected window.';
   const passed=!clean || (report.scanned>0 && report.coverage.numerator===report.scanned && !report.readable_cases_with_unreadable_stage);
   if(seen.has('--json')) console.log(JSON.stringify({ok:passed, ...report},null,2));
   else {
