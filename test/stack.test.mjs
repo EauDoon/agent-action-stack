@@ -2066,6 +2066,9 @@ function writeCase(outputRoot, runId, { schema = "agent-action-stack.run/v1", st
       prove: { status: "passed", mode: "rail-review" },
     },
   }));
+  for (const name of ["decide", "act"]) {
+    writeFileSync(join(dir, stages[name].artifact), JSON.stringify({status: stages[name].status}));
+  }
   writeFileSync(join(dir, "stages", "prove.json"), corruptProve ? "{corrupted" : JSON.stringify(prove ?? {
     ok: true,
     result: { verdict: "recorded", reviewId: `review_${runId}`, actionId: `act_${runId}`, evidenceDigest: "sha256:abc", legalEffect: "not-determined" },
