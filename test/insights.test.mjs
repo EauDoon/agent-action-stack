@@ -21,6 +21,30 @@ function writeCase(root, id, overrides = {}) {
   }
 }
 
+test('CLI readability gate checks every declared stage in both pages', t => {
+  const root = mkdtempSync(join(tmpdir(), 'aas-stage-reads-'));
+  t.after(() => rmSync(root, {recursive:true, force:true}));
+  writeCase(root, 'a');
+  writeCase(root, 'b');
+  const run = (...args) => spawnSync(process.execPath, [cli, ...args, '--root', root, '--json'], {encoding:'utf8'});
+  const gate = () => run('insights', '--limit', '1', '--pages', '2', '--require-readable');
+  assert.equal(gate().status, 0);
+  const dir = join(root, 'runs', 'a');
+  const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json')));
+  rmSync(join(dir, manifest.stages.decide.artifact));
+  writeFileSync(join(dir, manifest.stages.act.artifact), '{');
+  const broken = gate();
+  assert.equal(broken.status, 1, broken.stderr);
+  assert.equal(JSON.parse(broken.stdout).readable_cases_with_unreadable_stage, 1);
+  const cases = JSON.parse(run('cases').stdout).cases;
+  assert.deepEqual(cases.find(r => r.run_id === 'a').artifacts_unreadable, ['decide', 'act']);
+  assert.deepEqual(cases.find(r => r.run_id === 'b').artifacts_unreadable, []);
+  const compared = JSON.parse(run('compare', 'a', 'b').stdout);
+  assert.equal(compared.classification, 'not-comparable');
+  assert.ok(compared.errors.some(message => message.includes('decide artifact')));
+  assert.ok(compared.errors.some(message => message.includes('act artifact')));
+});
+
 test('CLI exit measures exclude unknown values from a paginated readable window', t => {
   const root = mkdtempSync(join(tmpdir(), 'aas-exits-'));
   t.after(() => rmSync(root, {recursive:true, force:true}));

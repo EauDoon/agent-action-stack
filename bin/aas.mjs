@@ -1551,10 +1551,15 @@ export function summarizeRun(runId, { outputRoot = DEFAULT_PATHS.outputRoot } = 
   validateSavedManifest(manifest);
   const report = readRunReport(bundleDir, manifest);
   if (manifest.run_id !== runId || report?.run_id !== runId) throw new Error("Case identity does not match its directory.");
-  const prove = readStageArtifact(bundleDir, manifest, "prove");
-  const artifacts_unreadable = prove.unreadable ? ["prove"] : [];
+  const artifacts_unreadable = [];
   const stages = {};
-  for (const name of STAGE_NAMES) stages[name] = manifest.stages?.[name]?.status ?? "unknown";
+  let proof = null;
+  for (const name of STAGE_NAMES) {
+    stages[name] = manifest.stages?.[name]?.status ?? "unknown";
+    const artifact = readStageArtifact(bundleDir, manifest, name);
+    if (artifact.unreadable) artifacts_unreadable.push(name);
+    if (name === "prove") proof = artifact.value;
+  }
   const settings = reviewOptions(report.requested_options);
   return {
     run_id: runId,
@@ -1575,9 +1580,9 @@ export function summarizeRun(runId, { outputRoot = DEFAULT_PATHS.outputRoot } = 
     state: report.stages?.act?.state ?? null,
     fault: report.stages?.act?.fault ?? null,
     prove_mode: report.stages?.prove?.mode ?? null,
-    review_verdict: prove.value?.result?.verdict ?? null,
-    review_id: prove.value?.result?.reviewId ?? null,
-    evidence_digest: prove.value?.result?.evidenceDigest ?? null,
+    review_verdict: proof?.result?.verdict ?? null,
+    review_id: proof?.result?.reviewId ?? null,
+    evidence_digest: proof?.result?.evidenceDigest ?? null,
     artifacts_unreadable,
     components: (Array.isArray(report.component_provenance) ? report.component_provenance : [])
       .map((entry) => ({ name: entry?.name ?? "unknown", commit: entry?.commit ?? null }))
