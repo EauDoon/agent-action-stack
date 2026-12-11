@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {mkdtempSync,mkdirSync,rmSync,readdirSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,rmSync,readdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -9,6 +9,33 @@ import {analyzePage} from '../bin/case-insights.mjs';
 import {runDemo} from '../bin/aas.mjs';
 
 const cli=fileURLToPath(new URL('../bin/aas.mjs',import.meta.url));
+
+test('insights groups repeated actions across pages and resumes at the first older case',t=>{
+  const root=mkdtempSync(join(tmpdir(),'aas-window-'));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const fixture=JSON.parse(readFileSync(new URL('../fixtures/v0.3.0-pins-disputed-review.json',import.meta.url)));
+  for (const id of ['a','b','d']) {
+    const dir=join(root,'runs',id);
+    mkdirSync(join(dir,'stages'),{recursive:true});
+    writeFileSync(join(dir,'manifest.json'), JSON.stringify({...fixture.manifest,run_id:id}));
+    writeFileSync(join(dir,fixture.manifest.report), JSON.stringify({...fixture.report,run_id:id}));
+    for (const [stage,record] of Object.entries(fixture.manifest.stages)) {
+      if (record.artifact) writeFileSync(join(dir,record.artifact),JSON.stringify(fixture.stages[stage]));
+    }
+  }
+  mkdirSync(join(root,'runs','c'));
+  const run=(...args)=>spawnSync(process.execPath,[cli,'insights','--root',root,'--limit','1','--json',...args],{encoding:'utf8'});
+  const window=run('--pages','3','--require-readable');
+  assert.equal(window.status,1,window.stderr);
+  const report=JSON.parse(window.stdout);
+  assert.deepEqual(report.repeated_action_id_groups,[['d','b']]);
+  assert.deepEqual([report.readable,report.scanned,report.next_cursor],[2,3,'b']);
+  assert.deepEqual(report.unreadable,['c']);
+  const tail=JSON.parse(run('--pages','3','--before',report.next_cursor).stdout);
+  assert.equal(tail.readable,1); assert.equal(tail.next_cursor,null);
+  assert.deepEqual(JSON.parse(run().stdout).repeated_action_id_groups,[]);
+  for (const value of ['0','11','1.5']) assert.equal(run('--pages',value).status,2);
+});
 const row={run_id:'z',domain:'refund',outcome:'compensated',exit_code:0,stages:{decide:'passed',act:'passed',prove:'passed'},
   action_id:'same', artifacts_unreadable:[],components:[{name:'mandatebound',commit:'a'.repeat(40)}],
   prove_mode:'rail-review',created_at:'2026-11-01T00:00:00.000Z'};

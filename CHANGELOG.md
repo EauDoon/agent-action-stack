@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Case insights can aggregate up to ten pages in one scan, including action IDs repeated across page boundaries.
+
 ### Fixed
 
 - `desk changes` now includes narrative returns and distinguishes pending responses, resubmissions and recorded case decisions across reopened reviews.
