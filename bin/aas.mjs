@@ -394,6 +394,7 @@ Options:
   --out <path>             Write an export to this file (refuses to replace; see --overwrite)
   --overwrite              Allow --out to replace an existing file
   --require-readable       insights: fail on empty, unreadable or damaged pages
+  --pages 1..10            insights: combine up to this many pages in one report (default: 1)
   --all                    verify: re-verify a newest-first page of saved cases and
                            name the verifier revisions (exit 1 on a conflicting,
                            unsupported, unreadable, or failed case; unavailable
