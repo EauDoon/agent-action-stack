@@ -25,12 +25,13 @@ function listRunIdPage(outputRoot, before, limit) {
   return { candidates, next_cursor: ids.length > limit ? candidates.at(-1) : null };
 }
 
-export function listCasePage({ outputRoot = DEFAULT_PATHS.outputRoot, before = null, limit = 25, domain = null, outcome = null, search = null } = {}) {
+export function listCasePage({ outputRoot = DEFAULT_PATHS.outputRoot, before = null, limit = 25, domain = null, outcome = null, search = null } = {}, pages = 1) {
   assertPageOptions(before, limit);
+  if (!Number.isInteger(pages) || pages < 1 || pages > 10) throw new Error("History requires 1 to 10 pages.");
   if (domain !== null && !['refund','inventory','unknown'].includes(domain)) throw new Error('Domain filter must be refund, inventory, or unknown.');
   if (outcome !== null && !['settled','compensated','disputed','none'].includes(outcome)) throw new Error('Outcome filter must be settled, compensated, disputed, or none.');
   if (search !== null && (typeof search !== 'string' || !search.trim() || search.length > 200)) throw new Error('Search must contain 1 to 200 characters.');
-  const { candidates, next_cursor } = listRunIdPage(outputRoot, before, limit);
+  const { candidates, next_cursor } = listRunIdPage(outputRoot, before, limit * pages);
   const cases = [], unavailable = [];
   for (const runId of candidates) {
     try {

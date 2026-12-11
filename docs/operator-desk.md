@@ -4,6 +4,8 @@ Previously, an operator could inspect and replay a saved synthetic run. The desk
 
 ## Work a case
 
+To look for repeated action IDs across recent saved cases, run `node bin/aas.mjs insights --limit 25 --pages 4 --json`. The report counts up to 100 candidate directories from one listing and includes unreadable entries in coverage. Reuse its `next_cursor` with `--before` to continue with older cases. Repeats and rates cover only the selected window.
+
 Run each command from the checkout. Examples use the default output root, `.out`. Append `--root PATH` to choose another store. Each successful command prints one JSON document. Supply the current `rev` from `show` or the previous successful update.
 
 ```sh
