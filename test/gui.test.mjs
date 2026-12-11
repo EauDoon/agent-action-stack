@@ -699,6 +699,9 @@ function writeCase(outputRoot, runId, { stageStatus = { decide: "passed", act: "
       prove: { status: "passed", mode: "rail-review" },
     },
   }));
+  for (const name of ["decide", "act"]) {
+    writeFileSync(join(dir, stages[name].artifact), JSON.stringify({status: stages[name].status}));
+  }
   writeFileSync(join(dir, "stages", "prove.json"), JSON.stringify(prove ?? {
     ok: true,
     result: { verdict: "recorded", reviewId: `review_${runId}`, actionId: `act_${runId}`, evidenceDigest: "sha256:abc", legalEffect: "not-determined" },
