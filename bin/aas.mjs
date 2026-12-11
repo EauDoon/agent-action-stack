@@ -348,7 +348,7 @@ Usage:
   aas verify --all [--root output-dir] [--before run-id] [--limit 1..50] [--json]
   aas inspect <run-id> [--root output-dir] [--json|--markdown]
   aas runs [--root output-dir] [--json]
-  aas insights [--root output-dir] [--before run-id] [--limit 1..50] [--require-readable] [--json]
+  aas insights [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--require-readable] [--json]
   aas desk help
   aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--search text] [--json]
   aas compare <run-id> <run-id> [--root output-dir] [--json|--markdown]
@@ -366,7 +366,7 @@ Commands:
   inspect Read a saved case as Markdown or JSON without verifying receipts
   latest  Print the latest complete saved run identity
   runs    List persisted runs newest-first
-  insights Summarize one recorded case page without verifying or executing it
+  insights Summarize a bounded window of saved cases, including cross-page repeats
   cases   List bounded case summaries (outcome, policy, review, digest)
   compare Compare two cases and classify identical, different, or not comparable
   prune   Remove oldest runs beyond --keep (latest stays; --dry-run previews)
