@@ -56,22 +56,29 @@ export function analyzePage(page) {
 export function runInsights(args, outputRoot) {
   const opt={}, seen=new Set();
   let clean=false;
+  let pages=1;
   for(let i=0;i<args.length;i++){
     const k=args[i];
     if(seen.has(k))throw new UsageError('Repeated insights option');
     seen.add(k);
     if(k==='--json') continue;
     if(k==='--require-readable'){clean=true;continue;}
-    if(!['--before','--limit'].includes(k) || i+1===args.length) throw new UsageError('Usage: aas insights [--before id] [--limit 1..50] [--require-readable] [--json]');
+    if(!['--before','--limit','--pages'].includes(k) || i+1===args.length) throw new UsageError('Usage: aas insights [--before id] [--limit 1..50] [--pages 1..10] [--require-readable] [--json]');
     const v=args[++i];
     if(k==='--before'){ if(!isValidRunId(v)||v.length>255)throw new UsageError('Invalid cursor'); opt.before=v;}
     if(k==='--limit'){ if(!/^[1-9]\d?$/.test(v)||Number(v)>50)throw new UsageError('Invalid limit'); opt.limit=Number(v);}
+    if(k==='--pages'){
+      if(!/^(?:[1-9]|10)$/.test(v)) throw new UsageError('Pages must be an integer from 1 to 10.');
+      pages=Number(v);
+    }
   }
-  const report=analyzePage(listCasePage({outputRoot,...opt}));
+  const report=analyzePage(listCasePage({outputRoot,...opt}, pages));
+  if(pages > 1) report.limitations='Bounded history window of recorded metadata; rates count readable runs and repeated IDs are grouped across the full window.';
   const passed=!clean || (report.scanned>0 && report.coverage.numerator===report.scanned && !report.readable_cases_with_unreadable_stage);
   if(seen.has('--json')) console.log(JSON.stringify({ok:passed, ...report},null,2));
   else {
-    console.log('Case insights: '+report.readable+'/'+report.scanned+' readable (one page)');
+    const scope = pages > 1 ? 'up to '+pages+' pages' : 'one page';
+    console.log('Case insights: '+report.readable+'/'+report.scanned+' readable ('+scope+')');
     for(const [name,value] of Object.entries(report.measures))console.log(name+': '+value.numerator+'/'+value.denominator);
     for(const [name,value] of Object.entries(report.results))console.log(name+': '+JSON.stringify(value));
     console.log('UTC days: '+JSON.stringify(report.days_utc)+'; undated: '+report.missing_canonical_timestamp);
