@@ -8,6 +8,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Case insights exclude missing or invalid exit codes from exit rates and identify those runs for review.
 - Case insights can aggregate up to ten pages in one scan, including action IDs repeated across page boundaries.
 
 ### Fixed

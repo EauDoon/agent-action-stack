@@ -10,19 +10,42 @@ import {runDemo} from '../bin/aas.mjs';
 
 const cli=fileURLToPath(new URL('../bin/aas.mjs',import.meta.url));
 
+function writeCase(root, id, overrides = {}) {
+  const fixture = JSON.parse(readFileSync(new URL('../fixtures/v0.3.0-pins-disputed-review.json', import.meta.url)));
+  const dir = join(root, 'runs', id);
+  mkdirSync(join(dir, 'stages'), {recursive:true});
+  writeFileSync(join(dir, 'manifest.json'), JSON.stringify({...fixture.manifest, run_id:id, ...overrides}));
+  writeFileSync(join(dir, fixture.manifest.report), JSON.stringify({...fixture.report, run_id:id}));
+  for (const [stage, record] of Object.entries(fixture.manifest.stages)) {
+    if (record.artifact) writeFileSync(join(dir, record.artifact), JSON.stringify(fixture.stages[stage]));
+  }
+}
+
+test('CLI exit measures exclude unknown values from a paginated readable window', t => {
+  const root = mkdtempSync(join(tmpdir(), 'aas-exits-'));
+  t.after(() => rmSync(root, {recursive:true, force:true}));
+  for (const [id, code] of [['a', undefined], ['b', 'failed'], ['c', 1], ['d', 0]]) {
+    writeCase(root, id, {exit_code:code});
+  }
+  const run = (...args) => spawnSync(process.execPath, [cli, 'insights', '--root', root, '--limit', '1',
+    '--pages', '4', '--require-readable', ...args], {encoding:'utf8'});
+  const window = run('--json');
+  assert.equal(window.status, 0, window.stderr);
+  const report = JSON.parse(window.stdout);
+  assert.equal(report.readable, 4);
+  assert.deepEqual(report.measures.nonzero_exit, {numerator:1, denominator:2, percent:50});
+  assert.equal(report.measures.policy_stop.denominator, 2);
+  assert.deepEqual(report.attention.filter(r => r.reasons.includes('unknown-exit-code')).map(r => r.run_id), ['b','a']);
+  const tail = JSON.parse(run('--before', 'c', '--json').stdout);
+  assert.deepEqual(tail.measures.nonzero_exit, {numerator:0, denominator:0, percent:null});
+  assert.deepEqual(tail.measures.policy_stop, {numerator:0, denominator:0, percent:null});
+  assert.match(run().stdout, /nonzero_exit: 1\/2/);
+});
+
 test('insights groups repeated actions across pages and resumes at the first older case',t=>{
   const root=mkdtempSync(join(tmpdir(),'aas-window-'));
   t.after(()=>rmSync(root,{recursive:true,force:true}));
-  const fixture=JSON.parse(readFileSync(new URL('../fixtures/v0.3.0-pins-disputed-review.json',import.meta.url)));
-  for (const id of ['a','b','d']) {
-    const dir=join(root,'runs',id);
-    mkdirSync(join(dir,'stages'),{recursive:true});
-    writeFileSync(join(dir,'manifest.json'), JSON.stringify({...fixture.manifest,run_id:id}));
-    writeFileSync(join(dir,fixture.manifest.report), JSON.stringify({...fixture.report,run_id:id}));
-    for (const [stage,record] of Object.entries(fixture.manifest.stages)) {
-      if (record.artifact) writeFileSync(join(dir,record.artifact),JSON.stringify(fixture.stages[stage]));
-    }
-  }
+  for (const id of ['a','b','d']) writeCase(root, id);
   mkdirSync(join(root,'runs','c'));
   const run=(...args)=>spawnSync(process.execPath,[cli,'insights','--root',root,'--limit','1','--json',...args],{encoding:'utf8'});
   const window=run('--pages','3','--require-readable');
