@@ -1255,6 +1255,43 @@ test("first history page retires a changed direct inspection in either response 
   }
 });
 
+test("a new inspection survives history catching up to its summary in either response order", async () => {
+  const saved = { run_id: "saved" };
+  const summary = { ...saved, outcome: "settled" };
+  const report = { ...saved, stages: { act: { outcome: "settled" } } };
+  const bundle = { manifest: saved, report, stages: {} };
+  for (const late of [false, true]) {
+    const document = stubDocument();
+    const ui = document.elements;
+    const click = id => ui[id].listeners.click();
+    let listed = { ...saved, outcome: "disputed" };
+    let finish;
+    const request = async url => {
+      if (url.startsWith("/api/history")) return { json: async () => ({ cases: [listed] }) };
+      if (late) await new Promise(resolve => { finish = resolve; });
+      return { json: async () => ({ summary, bundle, markdown: "current" }) };
+    };
+    new Function("document", "fetch", "crypto", pageScript())(document, request, globalThis.crypto);
+    await click("load-history");
+    ui["saved-case-id"].value = saved.run_id;
+    const pending = click("lookup-case");
+    if (!late) await pending;
+    const link = ui["saved-download"].href;
+    listed = summary;
+    await click("load-history");
+    if (late) finish();
+    await pending;
+    assert.ok(ui["saved-download"].href);
+    if (!late) assert.equal(ui["saved-download"].href, link);
+    assert.deepEqual(await (await fetch(ui["saved-download"].href)).json(), bundle);
+    assert.equal(ui["replay-saved"].disabled, false);
+    listed = { ...saved, outcome: "disputed" };
+    await click("load-history");
+    assert.equal(ui["saved-download"].href, undefined);
+    assert.equal(ui["replay-saved"].disabled, true);
+  }
+});
+
 test("direct inspection follows the first history page that reports its case", async () => {
   const document = stubDocument();
   const ui = document.elements;

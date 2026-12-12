@@ -24,6 +24,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Keep a newly inspected case and its downloads open when refreshed history catches up to the same summary.
+
 - Clear a direct inspection and its downloads if the first history page containing that case shows a different summary, even when the inspection arrives late.
 
 - Follow local case bookmarks when using Back and Forward. Clear downloads for a different case without starting a lookup.
