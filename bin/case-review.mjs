@@ -25,11 +25,16 @@ function listRunIdPage(outputRoot, before, limit) {
   return { candidates, next_cursor: ids.length > limit ? candidates.at(-1) : null };
 }
 
-export function listCasePage({ outputRoot = DEFAULT_PATHS.outputRoot, before = null, limit = 25, domain = null, outcome = null, search = null } = {}, pages = 1) {
+function assertUnreadableStage(value) {
+  if (!["any", "decide", "act", "prove"].includes(value)) throw new Error("Unreadable stage must be any, decide, act, or prove.");
+}
+
+export function listCasePage({ outputRoot = DEFAULT_PATHS.outputRoot, before = null, limit = 25, domain = null, outcome = null, unreadableStage = null, search = null } = {}, pages = 1) {
   assertPageOptions(before, limit);
   if (!Number.isInteger(pages) || pages < 1 || pages > 10) throw new Error("History requires 1 to 10 pages.");
   if (domain !== null && !['refund','inventory','unknown'].includes(domain)) throw new Error('Domain filter must be refund, inventory, or unknown.');
   if (outcome !== null && !['settled','compensated','disputed','none'].includes(outcome)) throw new Error('Outcome filter must be settled, compensated, disputed, or none.');
+  if (unreadableStage !== null) assertUnreadableStage(unreadableStage);
   if (search !== null && (typeof search !== 'string' || !search.trim() || search.length > 200)) throw new Error('Search must contain 1 to 200 characters.');
   const { candidates, next_cursor } = listRunIdPage(outputRoot, before, limit * pages);
   const cases = [], unavailable = [];
@@ -38,6 +43,10 @@ export function listCasePage({ outputRoot = DEFAULT_PATHS.outputRoot, before = n
       const summary = summarizeRun(runId, { outputRoot });
       if (domain !== null && (summary.domain ?? 'unknown') !== domain) continue;
       if (outcome !== null && (summary.outcome ?? 'none') !== outcome) continue;
+      if (unreadableStage !== null) {
+        const stages = summary.artifacts_unreadable;
+        if (unreadableStage === "any" ? stages.length === 0 : !stages.includes(unreadableStage)) continue;
+      }
       if (search !== null && !['run_id','domain','policy_id','action_id','outcome','review_verdict','evidence_digest'].some(key => typeof summary[key] === 'string' && summary[key].toLowerCase().includes(search.trim().toLowerCase()))) continue;
       cases.push(summary);
     }
@@ -145,14 +154,16 @@ export function parseCasePageArgs(args) {
   for (let i = 0; i < args.length; i++) {
     const key = args[i];
     if (key === "--json") continue;
-    if (!["--before", "--limit", "--domain", "--outcome", "--search"].includes(key) || i + 1 >= args.length || Object.hasOwn(result, key.slice(2))) throw new Error("Usage: aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--search text] [--json]");
+    const field = key === "--unreadable-stage" ? "unreadableStage" : key.slice(2);
+    if (!["--before", "--limit", "--domain", "--outcome", "--unreadable-stage", "--search"].includes(key) || i + 1 >= args.length || Object.hasOwn(result, field)) throw new Error("Usage: aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--unreadable-stage any|decide|act|prove] [--search text] [--json]");
     const value = args[++i];
+    if (key === "--unreadable-stage") assertUnreadableStage(value);
     if (key === "--search" && value.startsWith("-")) throw new Error("Missing value for cases option: --search");
     if (key === '--domain' && !['refund','inventory','unknown'].includes(value)) throw new Error('Invalid domain filter.');
     if (key === '--outcome' && !['settled','compensated','disputed','none'].includes(value)) throw new Error('Invalid outcome filter.');
     if (key === '--search' && (!value.trim() || value.length > 200)) throw new Error('Search must contain 1 to 200 characters.');
     if (key === "--limit" && !/^[1-9][0-9]?$/.test(value)) throw new Error("Invalid history limit.");
-    result[key.slice(2)] = key === "--limit" ? Number(value) : value;
+    result[field] = key === "--limit" ? Number(value) : value;
   }
   return result;
 }

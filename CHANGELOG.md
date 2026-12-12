@@ -8,6 +8,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Use `aas cases --unreadable-stage any` to find cases with unreadable files or name a specific stage to narrow the list.
+
 - The terminal case list names unreadable stage files on each affected row, including filtered pages.
 - Case insights identify the unreadable stages for each affected run in both text and JSON, including runs from older pages.
 - Case summaries, comparisons and the insights readability gate now identify missing or unreadable decision and action files alongside proof files.
