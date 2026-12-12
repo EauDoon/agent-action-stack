@@ -486,6 +486,8 @@ async function inspectSaved(runId){
   const token=savedToken;
   if(!isReviewRunId(runId)){ savedStatus.textContent='Enter or select a valid saved run ID first.'; return; }
   inspectedId=runId;
+  // Keep the list at lookup time only as a fallback for responses without a summary.
+  const listed=loadedCases.find(entry=>entry.run_id===runId);
   inspectButton.disabled=true;
   savedStatus.textContent='Loading saved case '+runId+'...';
   try {
@@ -495,7 +497,7 @@ async function inspectSaved(runId){
     const bundle=validateRunBundle(inspection?.bundle,runId);
     if(typeof inspection.markdown!=="string") throw new Error("Case review unavailable.");
     const html=await bindingsModel(bundle);
-    if(token!==savedToken||!checkInspectedSummary(inspection.summary)) return;
+    if(token!==savedToken||!checkInspectedSummary(inspection.summary??listed)) return;
     savedBundle=bundle; savedReplayButton.disabled=false; restoreButton.disabled=validatedRunSettings(bundle.report)===null;
     savedIdInput.value=runId; savedLink.href='#case='+encodeURIComponent(runId); savedLink.style.display='inline-block';
     savedReport.download='case-review-'+runId+'.md';
@@ -674,7 +676,9 @@ async function refreshHistory(token,mode="newest"){
   };
   if(inspectedId){
     const incoming=body.cases.find(entry=>entry.run_id===inspectedId);
-    if(summaryChanged(inspectedId)||body.unavailable?.includes(inspectedId)||incoming?.artifacts_unreadable?.length) clearSaved();
+    // A new lookup can already reflect an update missing from the old list.
+    const removed=!incoming&&summaryChanged(inspectedId);
+    if(removed||body.unavailable?.includes(inspectedId)||incoming?.artifacts_unreadable?.length) clearSaved();
     else checkInspectedSummary(incoming);
   }
   if([leftCase.value,rightCase.value].some(summaryChanged)) clearComparison();
