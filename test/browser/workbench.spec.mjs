@@ -341,10 +341,16 @@ test('saved case review supports keyboard lookup verification handoff and local 
   await page.fill('#saved-case-id','missing-case');await page.click('#lookup-case');await expect(page.locator('#saved-status')).toContainText('not found');await expect(page.locator('#saved-report')).toBeHidden();
   await runStack(page,{response:'fail'});const second=(await page.locator('#download').getAttribute('href')).split('/').at(-1);
   await page.click('#load-history');await expect(page.locator('#left-case option')).not.toHaveCount(1);
+  const comparisons = [];
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/api/compare') comparisons.push(request.url());
+  });
   await page.selectOption('#left-case',runId);await page.selectOption('#right-case',second);await page.click('#compare');
   await expect(page.locator('#comparison-download')).toBeVisible();
   const comparing=page.waitForEvent('download');await page.click('#comparison-download');const comparison=await comparing;
   expect(readFileSync(await comparison.path(),'utf8')).toContain('Differences do not establish causation.');
+  expect(comparison.suggestedFilename()).toBe('case-comparison.md');
+  expect(comparisons).toHaveLength(1);
   await page.selectOption('#right-case',runId);await expect(page.locator('#comparison-download')).toBeHidden();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
 });
