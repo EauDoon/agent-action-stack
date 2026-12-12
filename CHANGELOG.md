@@ -24,6 +24,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Clear a comparison and its download link when an older history page reveals that a kept left case has changed or become unavailable.
+
 - Clear a direct inspection if its first history page reports an unavailable case or unreadable stage.
 
 - Clear stale saved inspections and pending results when the inspected case changes on refresh. Keep an unchanged direct lookup open without a left selection.

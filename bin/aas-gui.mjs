@@ -463,6 +463,7 @@ document.getElementById('lookup-case').addEventListener('click',()=>inspectSaved
 let latestToken=0;
 let importToken=0;
 let compareToken=0;
+let keptComparison=null;
 let historyToken=0;
 let nextHistoryCursor=null;
 const olderHistoryButton=document.getElementById("older-history");
@@ -479,7 +480,17 @@ function drawHistory(){
 document.getElementById("history-search").addEventListener("input",drawHistory);
 document.getElementById("history-outcome").addEventListener("change",drawHistory);
 document.getElementById("history-unreadable-stage").addEventListener("change",drawHistory);
-function clearComparison(){ compareToken++; comparisonDownload.removeAttribute("href"); comparisonDownload.style.display="none"; compareResult.innerHTML=""; compareStatus.textContent=""; compareButton.disabled=false; }
+function clearComparison(){ compareToken++; keptComparison=null; comparisonDownload.removeAttribute("href"); comparisonDownload.style.display="none"; compareResult.innerHTML=""; compareStatus.textContent=""; compareButton.disabled=false; }
+// A kept case outside loaded history has no summary to compare yet.
+// The older page and the comparison can arrive in either order.
+function checkKeptLeft(summary){
+  if(!keptComparison) return true;
+  const snapshot=JSON.stringify(summary);
+  if(keptComparison.snapshot===undefined) keptComparison.snapshot=snapshot;
+  if(keptComparison.snapshot===snapshot) return true;
+  clearComparison();
+  return false;
+}
 leftCase.addEventListener("change",clearComparison);
 rightCase.addEventListener("change",clearComparison);
 function clearImported(){ importToken++; importResult.innerHTML=''; importStatus.textContent=''; replayButton.disabled=false; }
@@ -603,6 +614,11 @@ async function refreshHistory(token,mode="newest"){
     || body.unavailable?.includes(inspectedId)
     || body.cases.some(entry=>entry.run_id===inspectedId && entry.artifacts_unreadable?.length))) clearSaved();
   if([leftCase.value,rightCase.value].some(summaryChanged)) clearComparison();
+  if(keptComparison){
+    const id=keptComparison.id;
+    const incoming=body.cases.find(entry=>entry.run_id===id);
+    if(incoming||body.unavailable?.includes(id)) checkKeptLeft(incoming??null);
+  }
   loadedCases=cases; drawHistory();
   historyPageStatus.textContent=(body.unavailable?.length??0)+" unavailable entries in this page. "+(nextHistoryCursor?"Older cases remain.":"End of history.");
   updateHistoryButtons();
@@ -623,13 +639,15 @@ compareButton.addEventListener('click',async()=>{
   compareResult.innerHTML='';
   if(!leftCase.value||!rightCase.value){ compareStatus.textContent='Select two cases to compare.'; compareButton.disabled=false; return; }
   compareStatus.textContent='Comparing...';
+  keptComparison=keepLeftCase.checked && !loadedCases.some(entry=>entry.run_id===leftCase.value)
+    ? {id:leftCase.value} : null;
   let body;
   try {
     const response=await fetch('/api/compare?a='+encodeURIComponent(leftCase.value)+'&b='+encodeURIComponent(rightCase.value));
     body=await response.json();
     if(response.ok===false || !body?.classification) throw new Error(body?.error ?? 'Invalid comparison response');
   } catch(error){ if(token!==compareToken) return; compareStatus.textContent='Comparison failed: '+error.message; compareButton.disabled=false; return; }
-  if(token!==compareToken) return;
+  if(token!==compareToken||!checkKeptLeft(body.left??null)) return;
   compareResult.innerHTML=compareModel(body);
   comparisonDownload.href='/api/compare?a='+encodeURIComponent(leftCase.value)+'&b='+encodeURIComponent(rightCase.value)+'&format=markdown';comparisonDownload.style.display='inline-block';
   compareStatus.textContent='';
