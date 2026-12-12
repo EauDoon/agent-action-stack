@@ -24,6 +24,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Keep the run bundle download tied to the displayed result and its bindings even if the saved case changes before download.
+
 - Keep the saved case JSON and Markdown review consistent with the displayed inspection when the files change before download.
 
 - Download the comparison shown in the GUI even when a saved case changes before you click the download link.

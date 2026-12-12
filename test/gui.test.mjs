@@ -348,9 +348,10 @@ test("page script ties every result and export to the latest run id", async () =
     if (url.startsWith("/api/run")) {
       calls += 1;
       const id = calls === 1 ? "run-first" : "run-second";
-      return new Promise((resolve) => pending.push(() => resolve({ json: async () => ({ run_id: id, report: { flow: id, stages: {} } }) })));
+      return new Promise((resolve) => pending.push(() => resolve({ json: async () => ({ run_id: id, report: { run_id: id, flow: id, stages: {} }, manifest: { run_id: id } }) })));
     }
-    return Promise.resolve({ json: async () => ({ report: { run_id: url.split("/").at(-1), stages: {} }, manifest: { run_id: url.split("/").at(-1) }, stages: {} }) });
+    const id = url.split("/").at(-1);
+    return Promise.resolve({ json: async () => ({ report: { run_id: id, flow: id, stages: {} }, manifest: { run_id: id }, stages: {} }) });
   };
   const ui = run(document, fetch, globalThis.crypto);
   const first = ui.click();
@@ -361,12 +362,47 @@ test("page script ties every result and export to the latest run id", async () =
   pending[1]();
   await second;
   assert.match(document.elements.summary.innerHTML, /flow: run-second/);
-  assert.equal(document.elements.download.href, "/api/bundle/run-second");
+  const href = document.elements.download.href;
+  assert.equal((await (await globalThis.fetch(href)).json()).report.run_id, "run-second");
   assert.equal(document.elements.run.disabled, false);
   pending[0]();
   await first;
   assert.match(document.elements.summary.innerHTML, /flow: run-second/);
-  assert.equal(document.elements.download.href, "/api/bundle/run-second");
+  assert.equal(document.elements.download.href, href);
+});
+
+test("run download keeps the displayed bundle and refuses an intervening change", async () => {
+  const outputRoot = mkdtempSync(join(tmpdir(), "aas-run-download-"));
+  const runId = "finished";
+  const report = { run_id: runId, domain: "refund", stages: {} };
+  writeCase(outputRoot, runId, { report });
+  const original = exportRunBundle(runId, { outputRoot });
+  const server = createGuiServer({ outputRoot, runDemoFn: async () => ({ exitCode: 0, report, manifest: original.manifest }) });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const origin = "http://127.0.0.1:" + server.address().port;
+    const document = stubDocument();
+    const ui = document.elements;
+    ui.domain.value = "refund";
+    const request = (url, options) => fetch(origin + url, { ...options, headers: { origin } });
+    new Function("document", "fetch", "crypto", pageScript())(document, request, globalThis.crypto);
+    await ui.run.listeners.click();
+    const href = new URL(ui.download.href, origin);
+    writeCase(outputRoot, runId, { report: { ...report, domain: "inventory" } });
+    assert.match(ui.summary.innerHTML, /refund/);
+    assert.equal(await (await fetch(href)).text(), JSON.stringify(original, null, 2) + "\n");
+    assert.equal(ui.download.download, "agent-action-stack-finished.json");
+    await ui.run.listeners.click();
+    await assert.rejects(fetch(href));
+    assert.equal(ui.download.href, undefined);
+    assert.match(ui.bindings.textContent, /changed/);
+    assert.equal(ui.run.disabled, false);
+    writeCase(outputRoot, runId, { report });
+    await ui.run.listeners.click();
+    assert.deepEqual(await (await fetch(ui.download.href)).json(), original);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
 });
 
 test("page script surfaces request failures without stale exports", async () => {
@@ -405,21 +441,21 @@ test("page script announces run progress, refusals, and outcomes in the visible 
     assert.equal(document.elements.run.disabled, false);
   }
 
-  const bundleFor = (url) => {
-    const id = decodeURIComponent(url.split("/").at(-1));
-    return { report: { run_id: id, stages: {} }, manifest: { run_id: id }, stages: {} };
-  };
+  const bundleFor = (id, flow) => ({
+    report: { run_id: id, flow, stages: {} }, manifest: { run_id: id }, stages: {},
+  });
+  const runResponse = (bundle, exit_code) => async url => ({
+    json: async () => url.startsWith("/api/run")
+      ? { run_id: bundle.report.run_id, exit_code, report: bundle.report, manifest: bundle.manifest }
+      : bundle,
+  });
   const completed = stubDocument();
-  await run(completed, async (url) => ({ json: async () => (url.startsWith("/api/run")
-    ? { run_id: "run-ok", exit_code: 0, report: { flow: "decide -> stop (policy failed)", stages: {} } }
-    : bundleFor(url)) }), globalThis.crypto).click();
+  await run(completed, runResponse(bundleFor("run-ok", "decide -> stop (policy failed)"), 0), globalThis.crypto).click();
   assert.equal(completed.elements["run-status"].textContent, "Run run-ok finished: decide -> stop (policy failed)");
   assert.match(completed.elements.output.textContent, /"flow": "decide -> stop \(policy failed\)"/);
 
   const failed = stubDocument();
-  await run(failed, async (url) => ({ json: async () => (url.startsWith("/api/run")
-    ? { run_id: "run-bad", exit_code: 1, report: { flow: "decide -> act error", stages: {} } }
-    : bundleFor(url)) }), globalThis.crypto).click();
+  await run(failed, runResponse(bundleFor("run-bad", "decide -> act error"), 1), globalThis.crypto).click();
   assert.equal(failed.elements["run-status"].textContent, "Run run-bad finished with a stage failure; see the summary.");
 
   const unavailable = stubDocument();
