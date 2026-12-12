@@ -156,6 +156,28 @@ test("an oversized import is rejected by the server", async ({ page }) => {
   await expect(page.locator("#import-status")).toContainText("too large");
 });
 
+test("history reaches the next group without clearing the stage filter", async ({ page }) => {
+  await page.route("**/api/history*", route => {
+    const params = new URL(route.request().url()).searchParams;
+    const start = Number(params.get("before") ?? 252) - 1;
+    const end = Math.max(0, start - Number(params.get("limit") ?? 25) + 1);
+    const cases = [];
+    for (let id = start; id >= end; id--) {
+      if (id !== 251) cases.push({ run_id: String(id), artifacts_unreadable: id === 0 ? ["act"] : [] });
+    }
+    return route.fulfill({ json: { cases, next_cursor: end ? String(end) : null } });
+  });
+  await page.goto("/");
+  await page.selectOption("#history-unreadable-stage", "act");
+  await page.click("#load-history");
+  for (let i = 0; i < 10; i++) await page.click("#older-history");
+  await expect(page.locator("#history-count")).toContainText("0 of 250 loaded");
+  await page.click("#next-history-group");
+  await expect(page.locator("#history-count")).toContainText("1 of 1 loaded");
+  await expect(page.locator("#history-list")).toContainText("Unreadable stages: act");
+  await expect(page.locator("#next-history-group")).toBeHidden();
+});
+
 test("filter older cases by unreadable stage without losing the comparison selection", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.route("**/api/history*", route => {
