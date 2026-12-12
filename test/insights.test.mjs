@@ -21,6 +21,36 @@ function writeCase(root, id, overrides = {}) {
   }
 }
 
+test('cases filters by unreadable stage without moving the page boundary', t => {
+  const root = mkdtempSync(join(tmpdir(), 'aas-stage-filter-'));
+  t.after(() => rmSync(root, {recursive:true, force:true}));
+  writeCase(root, 'a');
+  writeCase(root, 'b');
+  mkdirSync(join(root, 'runs', 'c'));
+  const dir = join(root, 'runs', 'a');
+  const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json')));
+  const path = join(dir, manifest.stages.decide.artifact);
+  const original = readFileSync(path);
+  rmSync(path);
+  const run = (...args) => spawnSync(process.execPath,
+    [cli, 'cases', '--root', root, '--json', '--unreadable-stage', ...args], {encoding:'utf8'});
+  const page = (...args) => {
+    const result = run(...args);
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  const first = page('any', '--limit', '2');
+  assert.deepEqual(first, {ok:true, cases:[], scanned:2, unavailable:['c'], next_cursor:'b'});
+  const next = page('decide', '--before', first.next_cursor, '--outcome', 'disputed');
+  assert.deepEqual(next.cases.map(row => row.run_id), ['a']);
+  assert.deepEqual(page('act').cases, []);
+  assert.deepEqual(page('any', '--search', 'no-match').cases, []);
+  assert.equal(run('missing').status, 2);
+  assert.equal(run('act', '--unreadable-stage', 'prove').status, 2);
+  writeFileSync(path, original);
+  assert.deepEqual(page('any').cases, []);
+});
+
 test('CLI readability gate checks every declared stage in both pages', t => {
   const root = mkdtempSync(join(tmpdir(), 'aas-stage-reads-'));
   t.after(() => rmSync(root, {recursive:true, force:true}));
