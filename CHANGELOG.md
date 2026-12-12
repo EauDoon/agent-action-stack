@@ -8,6 +8,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- The GUI case history names unreadable stages and can filter loaded cases by the files that need recovery.
+
 - Use `aas cases --unreadable-stage any` to find cases with unreadable files or name a specific stage to narrow the list.
 
 - The terminal case list names unreadable stage files on each affected row, including filtered pages.

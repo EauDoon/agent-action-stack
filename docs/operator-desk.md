@@ -8,6 +8,8 @@ To look for repeated action IDs across recent saved cases, run `node bin/aas.mjs
 
 To find cases that need file recovery, run `node bin/aas.mjs cases --unreadable-stage any --json`. Replace `any` with `decide`, `act` or `prove` for a specific stage. Only declared files count. Other filters still apply. The limit counts scanned directories, so follow `next_cursor` with `--before` even when no rows match. Cases without readable summaries remain in `unavailable`.
 
+In the local GUI, load recent cases and choose **Unreadable stage**. The list names every unreadable stage on each matching row. Use **Load older cases** to extend the search, even when the current page has no matches. The stage filter works alongside the outcome and text filters. Comparison selectors keep all loaded cases. Reload the affected pages after restoring files.
+
 Run each command from the checkout. Examples use the default output root, `.out`. Append `--root PATH` to choose another store. Each successful command prints one JSON document. Supply the current `rev` from `show` or the previous successful update.
 
 ```sh
