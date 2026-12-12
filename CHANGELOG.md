@@ -24,6 +24,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Check both sides of a saved comparison against refreshed history. Keep a matching review downloadable and clear stale results even if a case returned to its earlier state.
+
 - Keep a newly inspected case and its downloads open when refreshed history catches up to the same summary.
 
 - Clear a direct inspection and its downloads if the first history page containing that case shows a different summary, even when the inspection arrives late.
