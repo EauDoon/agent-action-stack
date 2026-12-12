@@ -1655,6 +1655,47 @@ test("editing the saved ID retires downloads and a delayed lookup cannot replace
   assert.equal(requests.length, 3);
 });
 
+test("bookmark history prefills the ID without inspecting and retires a late lookup", async () => {
+  const document = stubDocument();
+  const ui = document.elements;
+  const events = {};
+  const browser = {
+    location: { hash: "#case=older" },
+    addEventListener(name, fn) { events[name] = fn; },
+  };
+  const navigate = hash => {
+    browser.location.hash = hash;
+    events.hashchange?.();
+  };
+  const requests = [];
+  let finish;
+  const fetch = url => {
+    requests.push(url);
+    return new Promise(resolve => {
+      finish = () => resolve({ json: async () => ({
+        bundle: { manifest: { run_id: "older" }, report: { run_id: "older" }, stages: {} },
+        markdown: "older",
+      }) });
+    });
+  };
+  new Function("document", "fetch", "crypto", "globalThis", pageScript())(document, fetch, globalThis.crypto, browser);
+  const field = ui["saved-case-id"];
+  assert.equal(field.value, "older");
+  const pending = ui["lookup-case"].listeners.click();
+  navigate("#case=newer");
+  finish();
+  await pending;
+  assert.equal(field.value, "newer");
+  assert.equal(ui["saved-download"].href, undefined);
+  assert.equal(ui["inspect-case"].disabled, false);
+  navigate("");
+  assert.equal(field.value, "");
+  field.value = "draft";
+  navigate("#notes");
+  assert.equal(field.value, "draft");
+  assert.deepEqual(requests, ["/api/inspection/older"]);
+});
+
 test('direct saved lookup validates identity and creates a local-only bookmark',async()=>{
   const document=stubDocument();const urls=[];
   const fetch=async url=>{urls.push(url);return {json:async()=>({bundle:{manifest:{run_id:'older-case'},report:{run_id:'older-case'},stages:{}},markdown:'older'})};};
