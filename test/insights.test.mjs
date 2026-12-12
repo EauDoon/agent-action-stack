@@ -46,6 +46,15 @@ test('CLI readability gate checks every declared stage in both pages', t => {
   const cases = JSON.parse(run('cases').stdout).cases;
   assert.deepEqual(cases.find(r => r.run_id === 'a').artifacts_unreadable, ['decide', 'act']);
   assert.deepEqual(cases.find(r => r.run_id === 'b').artifacts_unreadable, []);
+  const listing = (...args) => {
+    const result = spawnSync(process.execPath, [cli, 'cases', '--root', root, '--limit', '1', ...args],
+      {encoding:'utf8'});
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  };
+  assert.doesNotMatch(listing(), /unreadable_stages=/);
+  assert.match(listing('--before', 'b', '--search', 'a'), /^a .* unreadable_stages=decide,act$/m);
+  assert.doesNotMatch(listing('--before', 'b', '--search', 'unmatched'), /unreadable_stages=/);
   const compared = JSON.parse(run('compare', 'a', 'b').stdout);
   assert.equal(compared.classification, 'not-comparable');
   assert.ok(compared.errors.some(message => message.includes('decide artifact')));
