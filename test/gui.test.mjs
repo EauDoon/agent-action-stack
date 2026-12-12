@@ -323,7 +323,7 @@ function pageScript() {
 
 function stubDocument() {
   const elements = {};
-  for (const id of ["response", "fault", "dispute", "prove", "run", "run-status", "download", "output", "summary", "bindings", "case-file", "replay", "import-status", "import-result", "load-history", "left-case", "right-case", "compare", "compare-status", "compare-result", "history-list", "domain", "history-search", "history-outcome", "history-unreadable-stage", "history-count", "inspect-case", "saved-download", "saved-status", "saved-summary", "saved-bindings", "scenario", "apply-scenario", "scenario-note", "restore-settings", "older-history", "next-history-group", "history-page-status", "saved-case-id", "lookup-case", "saved-link", "replay-saved", "saved-review-status", "saved-review-result", "saved-artifacts", "saved-report", "comparison-download"]) {
+  for (const id of ["response", "fault", "dispute", "prove", "run", "run-status", "download", "output", "summary", "bindings", "case-file", "replay", "import-status", "import-result", "load-history", "left-case", "right-case", "compare", "compare-status", "compare-result", "history-list", "domain", "history-search", "history-outcome", "history-unreadable-stage", "history-count", "inspect-case", "saved-download", "saved-status", "saved-summary", "saved-bindings", "scenario", "apply-scenario", "scenario-note", "restore-settings", "older-history", "next-history-group", "keep-left-case", "history-page-status", "saved-case-id", "lookup-case", "saved-link", "replay-saved", "saved-review-status", "saved-review-result", "saved-artifacts", "saved-report", "comparison-download"]) {
     elements[id] = { value: "pass", checked: false, disabled: false, textContent: "", innerHTML: "", href: null, style: {}, listeners: {},
       addEventListener(name, fn) { const prior = this.listeners[name]; this.listeners[name] = prior ? (...args) => { prior(...args); return fn(...args); } : fn; },
       removeAttribute(name) { delete this[name]; } };
@@ -1244,6 +1244,39 @@ test('GUI loads older history pages while retaining selected comparison cases',a
   assert.equal(document.elements['left-case'].value,'case-c');
   assert.match(document.elements['left-case'].innerHTML,/case-a/);
   assert.equal(document.elements['older-history'].disabled,true);
+});
+
+test('a kept left case survives history changes until explicitly released', async () => {
+  const document = stubDocument();
+  const ui = document.elements;
+  const click = id => ui[id].listeners.click();
+  const urls = [];
+  let run = 'recent';
+  const fetch = async url => {
+    urls.push(url);
+    return {json:async () => url.startsWith('/api/compare')
+      ? {classification:'identical',left:{run_id:'recent'},right:{run_id:'other'}}
+      : {cases:[{run_id:run}]}};
+  };
+  new Function('document', 'fetch', 'crypto', pageScript())(document, fetch, globalThis.crypto);
+  await click('load-history');
+  ui['left-case'].value = 'recent';
+  ui['keep-left-case'].checked = true;
+  run = 'other';
+  await click('load-history');
+  assert.equal(ui['left-case'].value, 'recent');
+  assert.match(ui['left-case'].innerHTML, /value="recent"/);
+  assert.doesNotMatch(ui['right-case'].innerHTML, /recent/);
+  ui['right-case'].value = 'other';
+  await click('compare');
+  assert.equal(urls.at(-1), '/api/compare?a=recent&b=other');
+  assert.equal(ui['comparison-download'].href, urls.at(-1) + '&format=markdown');
+  ui['keep-left-case'].checked = false;
+  ui['keep-left-case'].listeners.change();
+  assert.equal(ui['left-case'].value, '');
+  assert.equal(ui['right-case'].value, 'other');
+  assert.equal(ui['comparison-download'].href, undefined);
+  assert.equal(ui['compare-result'].innerHTML, '');
 });
 
 test('history continues after a partial page fills the group and retries without losing selection', async () => {

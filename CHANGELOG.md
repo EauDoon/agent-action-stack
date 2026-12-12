@@ -8,6 +8,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Keep the left case selected when paging to a different history group to compare two distant runs.
+
 - Continue through older GUI history in groups of up to 250 summaries, including after a partial page with unavailable entries.
 
 - The GUI case history names unreadable stages and can filter loaded cases by the files that need recovery.

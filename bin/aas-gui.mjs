@@ -387,6 +387,7 @@ const caseFile=document.getElementById('case-file');
 const replayButton=document.getElementById('replay');
 const historyList=document.getElementById('history-list');
 const leftCase=document.getElementById('left-case');
+const keepLeftCase=document.getElementById('keep-left-case');
 const rightCase=document.getElementById('right-case');
 const loadHistoryButton=document.getElementById('load-history');
 const compareButton=document.getElementById('compare');
@@ -550,6 +551,17 @@ replayButton.addEventListener('click',async()=>{
   else { importStatus.textContent='Replay rejected: '+(body&&body.error?body.error:'unknown error'); }
   replayButton.disabled=false;
 });
+function renderLeftOptions(){
+  const selected=leftCase.value;
+  const loaded=loadedCases.some(entry=>entry.run_id===selected);
+  const carried=!loaded&&keepLeftCase.checked&&isReviewRunId(selected);
+  const extra=carried?'<option value="'+escapeHtml(selected)+'">'+escapeHtml(selected)+' (kept from another group)</option>':'';
+  leftCase.innerHTML='<option value="">(select a case)</option>'+extra+renderCaseOptions(loadedCases);
+  if(loaded||carried) leftCase.value=selected;
+  else { leftCase.value=""; clearSaved(); clearComparison(); }
+}
+keepLeftCase.addEventListener('change',renderLeftOptions);
+leftCase.addEventListener('change',renderLeftOptions);
 function updateHistoryButtons(){
   const full=loadedCases.length>=historyGroupLimit;
   loadHistoryButton.disabled=false;
@@ -575,14 +587,10 @@ async function refreshHistory(token,mode="newest"){
   loadedCases=cases; drawHistory();
   historyPageStatus.textContent=(body.unavailable?.length??0)+" unavailable entries in this page. "+(nextHistoryCursor?"Older cases remain.":"End of history.");
   updateHistoryButtons();
-  if(!nextHistoryGroupButton.hidden) historyPageStatus.textContent+=" The next group replaces these cases and clears comparison selections. Filters stay active.";
-  const options=renderCaseOptions(cases);
-  const leftValue=leftCase.value;
+  if(!nextHistoryGroupButton.hidden) historyPageStatus.textContent+=" The next group replaces this list. Check the box below to keep the left case. Filters stay active.";
+  renderLeftOptions();
   const rightValue=rightCase.value;
-  leftCase.innerHTML='<option value="">(select a case)</option>'+options;
-  rightCase.innerHTML='<option value="">(select a case)</option>'+options;
-  if(cases.some(function(entry){return entry.run_id===leftValue;})) leftCase.value=leftValue;
-  else { leftCase.value=""; clearSaved(); clearComparison(); }
+  rightCase.innerHTML='<option value="">(select a case)</option>'+renderCaseOptions(cases);
   if(cases.some(function(entry){return entry.run_id===rightValue;})) rightCase.value=rightValue;
   else { rightCase.value=""; clearComparison(); }
 }
@@ -672,6 +680,7 @@ export function renderPage() {
 <label>Unreadable stage <select id="history-unreadable-stage"><option value="">all cases</option><option value="any">any unreadable stage</option><option value="decide">decide</option><option value="act">act</option><option value="prove">prove</option></select></label>
 <p id="history-count" role="status" aria-live="polite">Load recent cases to search. The bounded history may omit older or unreadable cases.</p>
 <label>Left <select id="left-case"><option value="">(select a case)</option></select></label>
+<label><input type="checkbox" id="keep-left-case"> Keep the left case across history groups</label>
 <label>Right <select id="right-case"><option value="">(select a case)</option></select></label>
 <button id="compare">Compare selected cases</button>
 <a id="comparison-download" class="download" download>Download comparison review</a>
