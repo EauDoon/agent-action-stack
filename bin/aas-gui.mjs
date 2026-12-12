@@ -597,7 +597,11 @@ async function refreshHistory(token,mode="newest"){
     const current=cases.find(entry=>entry.run_id===id);
     return previous && JSON.stringify(previous)!==JSON.stringify(current);
   };
-  if(inspectedId&&summaryChanged(inspectedId)) clearSaved();
+  // A case opened by ID may have no prior summary to compare. Only the
+  // incoming page can tell us that a previously readable file is now missing.
+  if(inspectedId && (summaryChanged(inspectedId)
+    || body.unavailable?.includes(inspectedId)
+    || body.cases.some(entry=>entry.run_id===inspectedId && entry.artifacts_unreadable?.length))) clearSaved();
   if([leftCase.value,rightCase.value].some(summaryChanged)) clearComparison();
   loadedCases=cases; drawHistory();
   historyPageStatus.textContent=(body.unavailable?.length??0)+" unavailable entries in this page. "+(nextHistoryCursor?"Older cases remain.":"End of history.");
