@@ -1064,6 +1064,50 @@ test("a kept comparison follows an older page that returns before or after the r
   }
 });
 
+test("history checks both sides against the comparison even when the previous page was stale", async () => {
+  const original = { run_id: "a", outcome: "disputed" };
+  const updated = { ...original, outcome: "settled" };
+  const other = { run_id: "b", outcome: "disputed" };
+  for (const leftChanged of [true, false]) {
+    for (const delayed of [true, false]) {
+      for (const current of [original, updated]) {
+        const document = stubDocument();
+        const ui = document.elements;
+        const click = id => ui[id].listeners.click();
+        const left = leftChanged ? updated : other;
+        const right = leftChanged ? other : updated;
+        let listed = original;
+        let finish;
+        const request = async url => {
+          if (url.startsWith("/api/history")) return { json: async () => ({ cases: [listed, other] }) };
+          if (delayed) await new Promise(resolve => { finish = resolve; });
+          return { json: async () => ({ classification: "different", left, right }) };
+        };
+        new Function("document", "fetch", "crypto", pageScript())(document, request, globalThis.crypto);
+        await click("load-history");
+        ui["left-case"].value = left.run_id;
+        ui["right-case"].value = right.run_id;
+        const pending = click("compare");
+        if (!delayed) await pending;
+        const link = ui["comparison-download"].href;
+        listed = current;
+        await click("load-history");
+        if (delayed) finish();
+        await pending;
+        assert.equal(ui.compare.disabled, false);
+        if (current === original) {
+          assert.equal(ui["comparison-download"].href, undefined);
+          assert.equal(ui["compare-result"].innerHTML, "");
+        } else {
+          assert.ok(ui["comparison-download"].href);
+          if (!delayed) assert.equal(ui["comparison-download"].href, link);
+          assert.match(ui["compare-result"].innerHTML, /different/);
+        }
+      }
+    }
+  }
+});
+
 test("a changed selected summary clears stale comparisons and ignores late responses", async () => {
   const document = stubDocument();
   const ui = document.elements;

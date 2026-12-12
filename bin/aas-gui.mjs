@@ -516,7 +516,7 @@ document.getElementById('lookup-case').addEventListener('click',()=>inspectSaved
 let latestToken=0;
 let importToken=0;
 let compareToken=0;
-let keptComparison=null;
+let comparisonCases=[];
 let historyToken=0;
 let nextHistoryCursor=null;
 const olderHistoryButton=document.getElementById("older-history");
@@ -535,7 +535,7 @@ document.getElementById("history-outcome").addEventListener("change",drawHistory
 document.getElementById("history-unreadable-stage").addEventListener("change",drawHistory);
 function clearComparison(){
   compareToken++;
-  keptComparison=null;
+  comparisonCases=[];
   if(comparisonDownload.href) URL.revokeObjectURL(comparisonDownload.href);
   comparisonDownload.removeAttribute("href");
   comparisonDownload.style.display="none";
@@ -543,14 +543,15 @@ function clearComparison(){
   compareStatus.textContent="";
   compareButton.disabled=false;
 }
-// A kept case outside loaded history has no summary to compare yet.
-// The older page and the comparison can arrive in either order.
-function checkKeptLeft(summary){
-  if(!keptComparison) return true;
+// History and comparison can arrive in either order. Match each side to
+// its own response, even when the previous history page was out of date.
+function checkComparisonSummary(entry,summary){
+  if(summary===undefined) return true;
   const snapshot=JSON.stringify(summary);
-  if(keptComparison.snapshot===undefined) keptComparison.snapshot=snapshot;
-  if(keptComparison.snapshot===snapshot) return true;
+  entry.snapshot??=snapshot;
+  if(entry.snapshot===snapshot) return true;
   clearComparison();
+  compareStatus.textContent="A saved case changed. Compare the selected cases again.";
   return false;
 }
 leftCase.addEventListener("change",clearComparison);
@@ -669,23 +670,17 @@ async function refreshHistory(token,mode="newest"){
   nextHistoryCursor=typeof body.next_cursor==="string"?body.next_cursor:null;
   // An inspection may come from direct lookup and still be in flight.
   // Refresh it independently of the two comparison selectors.
-  const summaryChanged=id=>{
-    const previous=loadedCases.find(entry=>entry.run_id===id);
-    const current=cases.find(entry=>entry.run_id===id);
-    return previous && JSON.stringify(previous)!==JSON.stringify(current);
-  };
+  const removedFromList=id=>loadedCases.some(entry=>entry.run_id===id)&&!cases.some(entry=>entry.run_id===id);
   if(inspectedId){
     const incoming=body.cases.find(entry=>entry.run_id===inspectedId);
-    // A new lookup can already reflect an update missing from the old list.
-    const removed=!incoming&&summaryChanged(inspectedId);
-    if(removed||body.unavailable?.includes(inspectedId)||incoming?.artifacts_unreadable?.length) clearSaved();
+    if(removedFromList(inspectedId)||body.unavailable?.includes(inspectedId)||incoming?.artifacts_unreadable?.length) clearSaved();
     else checkInspectedSummary(incoming);
   }
-  if([leftCase.value,rightCase.value].some(summaryChanged)) clearComparison();
-  if(keptComparison){
-    const id=keptComparison.id;
-    const incoming=body.cases.find(entry=>entry.run_id===id);
-    if(incoming||body.unavailable?.includes(id)) checkKeptLeft(incoming??null);
+  for(const entry of comparisonCases){
+    if(removedFromList(entry.id)){ clearComparison(); break; }
+    const incoming=body.cases.find(row=>row.run_id===entry.id);
+    if(!incoming&&!body.unavailable?.includes(entry.id)) continue;
+    if(!checkComparisonSummary(entry,incoming??null)) break;
   }
   loadedCases=cases; drawHistory();
   historyPageStatus.textContent=(body.unavailable?.length??0)+" unavailable entries in this page. "+(nextHistoryCursor?"Older cases remain.":"End of history.");
@@ -706,15 +701,20 @@ compareButton.addEventListener('click',async()=>{
   compareButton.disabled=true;
   if(!leftCase.value||!rightCase.value){ compareStatus.textContent='Select two cases to compare.'; compareButton.disabled=false; return; }
   compareStatus.textContent='Comparing...';
-  keptComparison=keepLeftCase.checked && !loadedCases.some(entry=>entry.run_id===leftCase.value)
-    ? {id:leftCase.value} : null;
+  comparisonCases=[{side:"left",id:leftCase.value},{side:"right",id:rightCase.value}];
+  for(const entry of comparisonCases) entry.listed=loadedCases.find(row=>row.run_id===entry.id);
   let body;
   try {
     const response=await fetch('/api/compare?a='+encodeURIComponent(leftCase.value)+'&b='+encodeURIComponent(rightCase.value));
     body=await response.json();
     if(response.ok===false || !body?.classification) throw new Error(body?.error ?? 'Invalid comparison response');
   } catch(error){ if(token!==compareToken) return; compareStatus.textContent='Comparison failed: '+error.message; compareButton.disabled=false; return; }
-  if(token!==compareToken||!checkKeptLeft(body.left??null)) return;
+  if(token!==compareToken) return;
+  for(const entry of comparisonCases){
+    // An explicit null means unavailable. Only a missing field uses the original list.
+    const summary=body[entry.side]===undefined?entry.listed:body[entry.side];
+    if(!checkComparisonSummary(entry,summary)) return;
+  }
   compareResult.innerHTML=compareModel(body);
   // A later request might compare a different version of the same cases.
   const review=new Blob([renderComparisonMarkdown(body)],{type:"text/markdown;charset=utf-8"});
