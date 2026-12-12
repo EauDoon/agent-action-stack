@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createGuiServer } from "../../bin/aas-gui.mjs";
 
 /**
  * Real browser workflow tests: actual clicks, file selection, downloads,
@@ -240,6 +241,55 @@ test("case history loads and two cases can be compared through the UI", async ({
   await expect(page.locator("#compare-result h3")).toHaveText(/Comparison: (identical|different|not-comparable)/);
   await expect(page.locator("#compare-result")).toContainText("differences do not establish causation");
   await expect(page.locator("#compare-result")).toContainText("matching metadata does not prove matching evidence");
+});
+
+test("comparison download follows refreshed case summaries across an outcome change and reversion", async ({ page }, testInfo) => {
+  const outputRoot = testInfo.outputPath("cases");
+  const fixture = JSON.parse(readFileSync(new URL("../../fixtures/v0.3.0-pins-disputed-review.json", import.meta.url), "utf8"));
+  const writeReport = (id, outcome) => {
+    const report = structuredClone(fixture.report);
+    report.run_id = id;
+    report.stages.act.outcome = outcome;
+    writeFileSync(join(outputRoot, "runs", id, fixture.manifest.report), JSON.stringify(report));
+  };
+  for (const id of ["earlier", "later"]) {
+    const dir = join(outputRoot, "runs", id);
+    mkdirSync(join(dir, "stages"), { recursive: true });
+    writeFileSync(join(dir, "manifest.json"), JSON.stringify({ ...fixture.manifest, run_id: id }));
+    for (const [name, stage] of Object.entries(fixture.manifest.stages)) {
+      if (stage.artifact) writeFileSync(join(dir, stage.artifact), JSON.stringify(fixture.stages[name]));
+    }
+    writeReport(id, "disputed");
+  }
+  const server = createGuiServer({ outputRoot });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  try {
+    await page.goto("http://127.0.0.1:" + server.address().port);
+    const history = page.locator("#load-history");
+    const link = page.locator("#comparison-download");
+    await history.click();
+    await page.selectOption("#left-case", "earlier");
+    await page.selectOption("#right-case", "later");
+    writeReport("later", "settled");
+    await page.click("#compare");
+    await expect(link).toBeVisible();
+    const url = await link.getAttribute("href");
+    await history.click();
+    await expect(page.locator("#history-list")).toContainText("later — outcome settled");
+    await expect(link).toHaveAttribute("href", url);
+    const downloading = page.waitForEvent("download");
+    await link.click();
+    const file = await downloading;
+    expect(readFileSync(await file.path(), "utf8")).toContain("settled");
+    writeReport("later", "disputed");
+    await history.click();
+    await expect(link).toBeHidden();
+    await expect(page.locator("#compare-result")).toBeEmpty();
+    await page.click("#compare");
+    await expect(page.locator("#compare-result h3")).toHaveText("Comparison: identical");
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
 });
 
 test("the inventory domain runs through the UI with its own policy", async ({ page }) => {
