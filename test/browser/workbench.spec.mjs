@@ -172,10 +172,17 @@ test("history reaches the next group without clearing the stage filter", async (
   await page.click("#load-history");
   for (let i = 0; i < 10; i++) await page.click("#older-history");
   await expect(page.locator("#history-count")).toContainText("0 of 250 loaded");
+  await page.selectOption("#left-case", "250");
+  await page.check("#keep-left-case");
   await page.click("#next-history-group");
   await expect(page.locator("#history-count")).toContainText("1 of 1 loaded");
   await expect(page.locator("#history-list")).toContainText("Unreadable stages: act");
   await expect(page.locator("#next-history-group")).toBeHidden();
+  await expect(page.locator("#left-case")).toHaveValue("250");
+  await page.selectOption("#right-case", "0");
+  await page.uncheck("#keep-left-case");
+  await expect(page.locator("#left-case")).toHaveValue("");
+  await expect(page.locator("#right-case")).toHaveValue("0");
 });
 
 test("filter older cases by unreadable stage without losing the comparison selection", async ({ page }) => {
