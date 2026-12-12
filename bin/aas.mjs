@@ -1554,17 +1554,21 @@ export function summarizeRun(runId, { outputRoot = DEFAULT_PATHS.outputRoot } = 
   const report = readRunReport(bundleDir, manifest);
   if (manifest.run_id !== runId || report?.run_id !== runId) throw new Error("Case identity does not match its directory.");
   const artifacts_unreadable = [];
-  const stages = {};
   let proof = null;
   for (const name of STAGE_NAMES) {
-    stages[name] = manifest.stages?.[name]?.status ?? "unknown";
     const artifact = readStageArtifact(bundleDir, manifest, name);
     if (artifact.unreadable) artifacts_unreadable.push(name);
     if (name === "prove") proof = artifact.value;
   }
+  return summarizeRunData(manifest, report, proof, artifacts_unreadable);
+}
+
+/** Build the history row from the data already read for this inspection or listing. */
+export function summarizeRunData(manifest, report, proof, artifacts_unreadable = []) {
+  const stages = Object.fromEntries(STAGE_NAMES.map(name => [name, manifest.stages?.[name]?.status ?? "unknown"]));
   const settings = reviewOptions(report.requested_options);
   return {
-    run_id: runId,
+    run_id: manifest.run_id,
     created_at: typeof manifest.created_at === "string" ? manifest.created_at : null,
     schema_version: manifest.schema_version,
     // Informational only, never compared: a release changes it on every case.
