@@ -156,6 +156,29 @@ test("an oversized import is rejected by the server", async ({ page }) => {
   await expect(page.locator("#import-status")).toContainText("too large");
 });
 
+test("filter older cases by unreadable stage without losing the comparison selection", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route("**/api/history*", route => {
+    const older = new URL(route.request().url()).searchParams.get("before") === "recent";
+    return route.fulfill({ json: older
+      ? { cases: [{ run_id: "older", artifacts_unreadable: ["act", "prove"] }], next_cursor: null }
+      : { cases: [{ run_id: "recent", artifacts_unreadable: [] }], next_cursor: "recent" } });
+  });
+  await page.goto("/");
+  await page.click("#load-history");
+  await page.selectOption("#left-case", "recent");
+  await page.selectOption("#history-unreadable-stage", "any");
+  await expect(page.locator("#history-list")).toContainText("No matching");
+  await page.click("#older-history");
+  await expect(page.locator("#history-list li")).toHaveCount(1);
+  await expect(page.locator("#history-list")).toContainText("Unreadable stages: act, prove");
+  await page.selectOption("#history-unreadable-stage", "decide");
+  await expect(page.locator("#history-list li")).toHaveCount(0);
+  await expect(page.locator("#left-case")).toHaveValue("recent");
+  await page.selectOption("#history-unreadable-stage", "");
+  await expect(page.locator("#history-list li")).toHaveCount(2);
+});
+
 test("case history loads and two cases can be compared through the UI", async ({ page }) => {
   await page.goto("/");
   await runStack(page, { fault: "duplicate", prove: "rail" });
