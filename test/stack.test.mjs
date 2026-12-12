@@ -2168,6 +2168,22 @@ test("legacy cases keep unknown settings and ignore property ordering", () => {
   assert.deepEqual(Object.values(summarizeRun("legacy-a", { outputRoot }).requested_settings), [null, null, null, null, null]);
 });
 
+test("comparison reports missing cases and unreadable stages together in side order", () => {
+  const outputRoot = tempRoot();
+  writeCase(outputRoot, "broken", { corruptProve: true });
+  for (const missingLeft of [true, false]) {
+    const ids = missingLeft ? ["absent", "broken"] : ["broken", "absent"];
+    const result = compareRuns(...ids, { outputRoot });
+    assert.equal(result.classification, "not-comparable");
+    assert.deepEqual(result.differences, []);
+    assert.equal(result.errors.length, 2);
+    assert.match(result.errors[0], /^left /);
+    assert.match(result.errors[1], /^right /);
+    assert.match(result.errors[missingLeft ? 0 : 1], /\(absent\)/);
+    assert.match(result.errors[missingLeft ? 1 : 0], /\(broken\): the prove artifact is unreadable/);
+  }
+});
+
 test("unreadable stage artifacts fail closed instead of reading as absent", () => {
   const outputRoot = tempRoot();
   writeCase(outputRoot, "case-ok");

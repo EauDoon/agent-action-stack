@@ -1652,16 +1652,11 @@ export function compareRuns(leftId, rightId, { outputRoot = DEFAULT_PATHS.output
       const summary = summarizeRun(runId, { outputRoot });
       if (label === "left") left = summary;
       else right = summary;
+      for (const artifact of summary.artifacts_unreadable) {
+        errors.push(`${label} (${summary.run_id}): the ${artifact} artifact is unreadable`);
+      }
     } catch (error) {
       errors.push(`${label} (${runId}): ${error.message}`);
-    }
-  }
-  if (left === null || right === null) {
-    return { classification: "not-comparable", differences: [], errors, notes: COMPARISON_NOTES, left, right };
-  }
-  for (const [label, summary] of [["left", left], ["right", right]]) {
-    for (const artifact of summary.artifacts_unreadable) {
-      errors.push(`${label} (${summary.run_id}): the ${artifact} artifact is unreadable`);
     }
   }
   if (errors.length > 0) {
