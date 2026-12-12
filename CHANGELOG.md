@@ -24,6 +24,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Clear a direct inspection and its downloads if the first history page containing that case shows a different summary, even when the inspection arrives late.
+
 - Follow local case bookmarks when using Back and Forward. Clear downloads for a different case without starting a lookup.
 
 - Clear the previous inspection when the saved run ID changes and keep a delayed lookup from overwriting the new ID.
