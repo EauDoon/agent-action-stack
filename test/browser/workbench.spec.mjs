@@ -29,7 +29,18 @@ async function runStack(page, { response = "pass", fault = "none", prove = "simu
 
 test("run, inspect, export, import, and replay through the real UI", async ({ page, request, baseURL }) => {
   await page.goto("/");
+  const bundles = [];
+  page.on("request", request => {
+    if (new URL(request.url()).pathname.startsWith("/api/bundle/")) bundles.push(request.url());
+  });
   await runStack(page, { fault: "duplicate", prove: "rail" });
+  const displayed = JSON.parse(await page.locator("#output").textContent());
+  const downloading = page.waitForEvent("download");
+  await page.click("#download");
+  const download = await downloading;
+  expect(download.suggestedFilename()).toBe("agent-action-stack-" + displayed.run_id + ".json");
+  expect(JSON.parse(readFileSync(await download.path(), "utf8")).report).toEqual(displayed);
+  expect(bundles).toHaveLength(1);
 
   await expect(page.locator("#summary")).toContainText("decide: passed");
   await expect(page.locator("#summary")).toContainText("mode rail-review");
@@ -335,7 +346,7 @@ test('saved case review supports keyboard lookup verification handoff and local 
   await page.setViewportSize({width:390,height:844});await page.goto('/');
   let executions=0;page.on('request',request=>{if(request.url().includes('/api/run?')) executions++;});
   await runStack(page,{domain:'inventory',fault:'duplicate',prove:'rail'});
-  const runId=(await page.locator('#download').getAttribute('href')).split('/').at(-1);
+  const runId=JSON.parse(await page.locator('#output').textContent()).run_id;
   await page.fill('#saved-case-id',runId);await page.locator('#lookup-case').focus();await page.keyboard.press('Enter');
   await expect(page.locator('#saved-summary')).toContainText('inventory');
   await page.locator('#saved-artifacts details').first().locator('summary').click();
@@ -349,7 +360,7 @@ test('saved case review supports keyboard lookup verification handoff and local 
   const report=await downloading;expect(readFileSync(await report.path(),'utf8')).toContain('This export performs no receipt verification.');
   await page.click('#saved-link');await page.reload();await expect(page.locator('#saved-case-id')).toHaveValue(runId);expect(executions).toBe(1);
   await page.fill('#saved-case-id','missing-case');await page.click('#lookup-case');await expect(page.locator('#saved-status')).toContainText('not found');await expect(page.locator('#saved-report')).toBeHidden();
-  await runStack(page,{response:'fail'});const second=(await page.locator('#download').getAttribute('href')).split('/').at(-1);
+  await runStack(page,{response:'fail'});const second=JSON.parse(await page.locator('#output').textContent()).run_id;
   await page.click('#load-history');await expect(page.locator('#left-case option')).not.toHaveCount(1);
   const comparisons = [];
   page.on('request', request => {

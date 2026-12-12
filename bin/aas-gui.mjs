@@ -431,6 +431,11 @@ restoreButton.addEventListener("click",()=>{
 const inspectButton=document.getElementById('inspect-case');
 const savedDownload=document.getElementById('saved-download');
 const savedStatus=document.getElementById('saved-status');
+function offerBundle(link,bundle){
+  link.download='agent-action-stack-'+bundle.report.run_id+'.json';
+  link.href=URL.createObjectURL(new Blob([JSON.stringify(bundle,null,2)+'\\n'],{type:'application/json'}));
+  link.style.display='inline-block';
+}
 function clearSaved(){
   savedToken++; inspectedId=""; savedBundle=null;
   restoreButton.disabled=true; savedReplayButton.disabled=true;
@@ -470,9 +475,7 @@ async function inspectSaved(runId){
     document.getElementById('saved-summary').innerHTML=summaryModel(bundle.report);
     document.getElementById('saved-bindings').innerHTML=html;
     document.getElementById('saved-artifacts').innerHTML=stageDetailsModel(bundle);
-    savedDownload.download='agent-action-stack-'+runId+'.json';
-    savedDownload.href=URL.createObjectURL(new Blob([JSON.stringify(bundle,null,2)+'\\n'],{type:'application/json'}));
-    savedDownload.style.display='inline-block';
+    offerBundle(savedDownload,bundle);
     savedStatus.textContent='Saved case '+runId+'. Inspection only; use imported replay for verification.';
   } catch(error){ if(token!==savedToken) return; savedStatus.textContent='Saved case unavailable: '+error.message; }
   if(token===savedToken) inspectButton.disabled=false;
@@ -527,6 +530,7 @@ runButton.addEventListener('click',async()=>{
   const token=++latestToken;
   runButton.disabled=true;
   download.style.display='none';
+  if(download.href) URL.revokeObjectURL(download.href);
   download.removeAttribute('href');
   summary.innerHTML='';
   bindings.innerHTML='';
@@ -556,6 +560,10 @@ runButton.addEventListener('click',async()=>{
     bundle=await bundleResponse.json();
     if(bundleResponse.ok===false) throw new Error(bundle?.error ?? 'Bundle request failed.');
     validateRunBundle(bundle,runId);
+    if(JSON.stringify(bundle.report)!==JSON.stringify(runBody.report)
+      || JSON.stringify(bundle.manifest)!==JSON.stringify(runBody.manifest)){
+      throw new Error('Saved case changed after the run. Inspect it from history to see the current files.');
+    }
   } catch(error) { if(token!==latestToken) return; bindings.textContent='Bundle unavailable: '+error.message; runStatus.textContent='Run '+runId+' finished, but its bundle is unavailable.'; runButton.disabled=false; return; }
   if(token!==latestToken) return;
   let bindingHtml;
@@ -563,8 +571,7 @@ runButton.addEventListener('click',async()=>{
   if(token!==latestToken) return;
   bindings.innerHTML=bindingHtml;
   if(token!==latestToken) return;
-  download.href='/api/bundle/'+encodeURIComponent(runId);
-  download.style.display='inline-block';
+  offerBundle(download,bundle);
   runStatus.textContent=finished;
   runButton.disabled=false;
 });
