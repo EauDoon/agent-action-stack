@@ -1085,6 +1085,48 @@ test("saved case inspection binds its download and keeps live output separate", 
   assert.equal(document.elements['saved-download'].href, undefined);
 });
 
+test("direct inspection follows the first history page that reports its case", async () => {
+  const document = stubDocument();
+  const ui = document.elements;
+  const click = id => ui[id].listeners.click();
+  const saved = { run_id: "older" };
+  const bundle = { manifest: saved, report: saved, stages: {} };
+  let page = { cases: [{ run_id: "recent" }], next_cursor: "recent", unavailable: ["other"] };
+  let finish;
+  let delay = false;
+  const fetch = async url => {
+    if (url.startsWith("/api/history")) return { json: async () => page };
+    if (delay) await new Promise(resolve => { finish = resolve; });
+    return { json: async () => bundle };
+  };
+  new Function("document", "fetch", "crypto", pageScript())(document, fetch, globalThis.crypto);
+  ui["saved-case-id"].value = "older";
+  await click("lookup-case");
+  await click("load-history");
+  assert.equal(ui["saved-download"].href, "/api/bundle/older");
+  page = { cases: [{ ...saved, artifacts_unreadable: ["prove"] }] };
+  await click("older-history");
+  assert.equal(ui["saved-download"].href, undefined);
+  assert.equal(ui["saved-summary"].innerHTML, "");
+  assert.equal(ui["replay-saved"].disabled, true);
+
+  page = { cases: [] };
+  await click("load-history");
+  delay = true;
+  const pending = click("lookup-case");
+  page = { cases: [], unavailable: ["older"] };
+  await click("load-history");
+  finish();
+  await pending;
+  assert.equal(ui["saved-report"].href, undefined);
+  assert.equal(ui["inspect-case"].disabled, false);
+  delay = false;
+  await click("lookup-case");
+  page = { cases: [saved] };
+  await click("load-history");
+  assert.equal(ui["saved-download"].href, "/api/bundle/older");
+});
+
 test("history refresh tracks the inspected case independently of the left selector", async () => {
   const document = stubDocument();
   const ui = document.elements;
