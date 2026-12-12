@@ -463,6 +463,8 @@ let compareToken=0;
 let historyToken=0;
 let nextHistoryCursor=null;
 const olderHistoryButton=document.getElementById("older-history");
+const nextHistoryGroupButton=document.getElementById("next-history-group");
+const historyGroupLimit=250;
 const historyPageStatus=document.getElementById("history-page-status");
 let loadedCases=[];
 function drawHistory(){
@@ -548,20 +550,32 @@ replayButton.addEventListener('click',async()=>{
   else { importStatus.textContent='Replay rejected: '+(body&&body.error?body.error:'unknown error'); }
   replayButton.disabled=false;
 });
-async function refreshHistory(token,append=false){
-  if(append&&!nextHistoryCursor) return;
-  loadHistoryButton.disabled=true; olderHistoryButton.disabled=true;
+function updateHistoryButtons(){
+  const full=loadedCases.length>=historyGroupLimit;
+  loadHistoryButton.disabled=false;
+  olderHistoryButton.disabled=!nextHistoryCursor||full;
+  nextHistoryGroupButton.hidden=nextHistoryGroupButton.disabled=!nextHistoryCursor||!full;
+}
+async function refreshHistory(token,mode="newest"){
+  const append=mode==="append";
+  const remaining=historyGroupLimit-loadedCases.length;
+  if(mode!=="newest"&&!nextHistoryCursor || append&&remaining===0) return;
+  // A page may contain unavailable directories. Never advance the cursor past
+  // summaries that would have to be discarded at the group boundary.
+  const cursor=mode==="newest"?"":"?before="+encodeURIComponent(nextHistoryCursor);
+  const limit=append&&remaining<25?"&limit="+remaining:"";
+  loadHistoryButton.disabled=olderHistoryButton.disabled=nextHistoryGroupButton.disabled=true;
   historyPageStatus.textContent="Loading case page...";
   let body;
-  try { const response=await fetch('/api/history'+(append?'?before='+encodeURIComponent(nextHistoryCursor):'')); body=await response.json(); if(response.ok===false || !Array.isArray(body?.cases)) throw new Error(body?.error ?? 'Invalid history response'); }
-  catch(error){ if(token!==historyToken) return; historyPageStatus.textContent='History unavailable: '+error.message; loadHistoryButton.disabled=false; olderHistoryButton.disabled=!nextHistoryCursor; return; }
+  try { const response=await fetch('/api/history'+cursor+limit); body=await response.json(); if(response.ok===false || !Array.isArray(body?.cases)) throw new Error(body?.error ?? 'Invalid history response'); }
+  catch(error){ if(token!==historyToken) return; historyPageStatus.textContent='History unavailable: '+error.message; updateHistoryButtons(); return; }
   if(token!==historyToken) return;
-  const cases=[...new Map([...(append?loadedCases:[]),...body.cases].map(entry=>[entry.run_id,entry])).values()].slice(0,250);
+  const cases=[...new Map([...(append?loadedCases:[]),...body.cases].map(entry=>[entry.run_id,entry])).values()].slice(0,historyGroupLimit);
   nextHistoryCursor=typeof body.next_cursor==="string"?body.next_cursor:null;
   loadedCases=cases; drawHistory();
   historyPageStatus.textContent=(body.unavailable?.length??0)+" unavailable entries in this page. "+(nextHistoryCursor?"Older cases remain.":"End of history.");
-  loadHistoryButton.disabled=false; olderHistoryButton.disabled=!nextHistoryCursor||cases.length>=250;
-  if(cases.length>=250) historyPageStatus.textContent+=" Loaded-case limit reached. Use direct lookup for another case.";
+  updateHistoryButtons();
+  if(!nextHistoryGroupButton.hidden) historyPageStatus.textContent+=" The next group replaces these cases and clears comparison selections. Filters stay active.";
   const options=renderCaseOptions(cases);
   const leftValue=leftCase.value;
   const rightValue=rightCase.value;
@@ -573,7 +587,8 @@ async function refreshHistory(token,append=false){
   else { rightCase.value=""; clearComparison(); }
 }
 loadHistoryButton.addEventListener('click',function(){ return refreshHistory(++historyToken); });
-olderHistoryButton.addEventListener('click',function(){ return refreshHistory(++historyToken,true); });
+olderHistoryButton.addEventListener('click',function(){ return refreshHistory(++historyToken,"append"); });
+nextHistoryGroupButton.addEventListener('click',function(){ return refreshHistory(++historyToken,"next"); });
 compareButton.addEventListener('click',async()=>{
   const token=++compareToken;
   comparisonDownload.removeAttribute("href"); comparisonDownload.style.display="none";
@@ -650,7 +665,8 @@ export function renderPage() {
 <div class="panel"><h2>Case history and comparison</h2>
 <p>Compare two persisted cases by identity, policy reference, component revisions, outcome, evidence digest, and review result. This view loads summaries only, never raw evidence, and never modifies or deletes a case.</p>
 <button id="load-history">Load history</button>
-<button id="older-history" disabled>Load older cases</button><p id="history-page-status" role="status"></p>
+<button id="older-history" disabled>Load older cases</button>
+<button id="next-history-group" hidden disabled>Load next group of older cases</button><p id="history-page-status" role="status"></p>
 <label>Search loaded cases <input id="history-search" type="search" placeholder="Run, policy, domain, review"></label>
 <label>Outcome <select id="history-outcome"><option value="">all</option><option value="settled">settled</option><option value="compensated">compensated</option><option value="disputed">disputed</option><option value="none">none (no outcome)</option></select></label>
 <label>Unreadable stage <select id="history-unreadable-stage"><option value="">all cases</option><option value="any">any unreadable stage</option><option value="decide">decide</option><option value="act">act</option><option value="prove">prove</option></select></label>

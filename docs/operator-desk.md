@@ -10,6 +10,8 @@ To find cases that need file recovery, run `node bin/aas.mjs cases --unreadable-
 
 In the local GUI, load recent cases and choose **Unreadable stage**. The list names every unreadable stage on each matching row. Use **Load older cases** to extend the search, even when the current page has no matches. The stage filter works alongside the outcome and text filters. Comparison selectors keep all loaded cases. Reload the affected pages after restoring files.
 
+History holds up to 250 readable summaries at a time. If more remain, **Load next group of older cases** starts immediately after the last loaded page. A successful load replaces the current list and clears comparison selections. Filters stay active. A failed request preserves the group so you can retry. Use **Load history** to return to the newest cases.
+
 Run each command from the checkout. Examples use the default output root, `.out`. Append `--root PATH` to choose another store. Each successful command prints one JSON document. Supply the current `rev` from `show` or the previous successful update.
 
 ```sh

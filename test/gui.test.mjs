@@ -323,7 +323,7 @@ function pageScript() {
 
 function stubDocument() {
   const elements = {};
-  for (const id of ["response", "fault", "dispute", "prove", "run", "run-status", "download", "output", "summary", "bindings", "case-file", "replay", "import-status", "import-result", "load-history", "left-case", "right-case", "compare", "compare-status", "compare-result", "history-list", "domain", "history-search", "history-outcome", "history-unreadable-stage", "history-count", "inspect-case", "saved-download", "saved-status", "saved-summary", "saved-bindings", "scenario", "apply-scenario", "scenario-note", "restore-settings", "older-history", "history-page-status", "saved-case-id", "lookup-case", "saved-link", "replay-saved", "saved-review-status", "saved-review-result", "saved-artifacts", "saved-report", "comparison-download"]) {
+  for (const id of ["response", "fault", "dispute", "prove", "run", "run-status", "download", "output", "summary", "bindings", "case-file", "replay", "import-status", "import-result", "load-history", "left-case", "right-case", "compare", "compare-status", "compare-result", "history-list", "domain", "history-search", "history-outcome", "history-unreadable-stage", "history-count", "inspect-case", "saved-download", "saved-status", "saved-summary", "saved-bindings", "scenario", "apply-scenario", "scenario-note", "restore-settings", "older-history", "next-history-group", "history-page-status", "saved-case-id", "lookup-case", "saved-link", "replay-saved", "saved-review-status", "saved-review-result", "saved-artifacts", "saved-report", "comparison-download"]) {
     elements[id] = { value: "pass", checked: false, disabled: false, textContent: "", innerHTML: "", href: null, style: {}, listeners: {},
       addEventListener(name, fn) { const prior = this.listeners[name]; this.listeners[name] = prior ? (...args) => { prior(...args); return fn(...args); } : fn; },
       removeAttribute(name) { delete this[name]; } };
@@ -1244,6 +1244,46 @@ test('GUI loads older history pages while retaining selected comparison cases',a
   assert.equal(document.elements['left-case'].value,'case-c');
   assert.match(document.elements['left-case'].innerHTML,/case-a/);
   assert.equal(document.elements['older-history'].disabled,true);
+});
+
+test('history continues after a partial page fills the group and retries without losing selection', async () => {
+  const document = stubDocument();
+  const ui = document.elements;
+  ui['history-search'].value = '';
+  ui['history-outcome'].value = '';
+  ui['history-unreadable-stage'].value = 'act';
+  const urls = [];
+  let interrupted = true;
+  const fetch = async url => {
+    urls.push(url);
+    const params = new URL(url, 'http://localhost').searchParams;
+    const start = Number(params.get('before') ?? 256) - 1;
+    const end = Math.max(0, start - Number(params.get('limit') ?? 25) + 1);
+    if (start === 4 && interrupted) throw new Error('interrupted');
+    const cases = [];
+    for (let id = start; id >= end; id--) {
+      if (id !== 255) cases.push({run_id:String(id), artifacts_unreadable:id === 4 ? ['act'] : []});
+    }
+    return {json:async () => ({cases, next_cursor:end ? String(end) : null})};
+  };
+  new Function('document', 'fetch', 'crypto', pageScript())(document, fetch, globalThis.crypto);
+  const click = id => ui[id].listeners.click();
+  await click('load-history');
+  ui['left-case'].value = '254';
+  for (let page = 0; page < 10; page++) await click('older-history');
+  assert.equal(urls.at(-1), '/api/history?before=6&limit=1');
+  assert.equal(ui['next-history-group'].disabled, false);
+  await click('next-history-group');
+  assert.equal(ui['left-case'].value, '254');
+  assert.equal(ui['older-history'].disabled, true);
+  assert.equal(ui['next-history-group'].disabled, false);
+  interrupted = false;
+  await click('next-history-group');
+  assert.equal(urls.at(-1), '/api/history?before=5');
+  assert.match(ui['history-count'].textContent, /1 of 5 loaded/);
+  assert.match(ui['history-list'].innerHTML, /4 — outcome/);
+  assert.equal(ui['left-case'].value, '');
+  assert.equal(ui['next-history-group'].disabled, true);
 });
 
 test('partial history pages never retain more than 250 unique summaries',async()=>{
