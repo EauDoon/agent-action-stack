@@ -39,7 +39,11 @@ export function analyzePage(page) {
     if(['settled','compensated','disputed'].includes(o)){active++;if(o==='compensated')compensated++;}
     if(row.artifacts_unreadable.length){badArtifacts++;flags.push('unreadable-stage-artifact');}
     if(o==='disputed')flags.push('disputed');
-    if(flags.length)triage.push({run_id:row.run_id,reasons:flags});
+    if(flags.length) {
+      const item = {run_id:row.run_id, reasons:flags};
+      if(row.artifacts_unreadable.length) item.unreadable_stages = [...row.artifacts_unreadable];
+      triage.push(item);
+    }
     if(typeof row.created_at==='string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(row.created_at) &&
        Number.isFinite(Date.parse(row.created_at)) && new Date(row.created_at).toISOString()===row.created_at){
       count(days,row.created_at.slice(0,10)); dated++;
@@ -97,7 +101,10 @@ export function runInsights(args, outputRoot) {
     console.log('UTC days: '+JSON.stringify(report.days_utc)+'; undated: '+report.missing_canonical_timestamp);
     console.log('Recorded component revision counts: '+JSON.stringify(report.recorded_component_revision_counts));
     console.log('Repeated action ID groups: '+JSON.stringify(report.repeated_action_id_groups));
-    for(const item of report.attention)console.log('Review '+item.run_id+': '+item.reasons.join(', '));
+    for(const item of report.attention) {
+      const stages = item.unreadable_stages ? ' (unreadable stages: '+item.unreadable_stages.join(', ')+')' : '';
+      console.log('Review '+item.run_id+': '+item.reasons.join(', ')+stages);
+    }
     console.log('Next cursor: '+(report.next_cursor??'none'));
     console.log(report.limitations);
   }

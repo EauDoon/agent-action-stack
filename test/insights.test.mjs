@@ -35,7 +35,14 @@ test('CLI readability gate checks every declared stage in both pages', t => {
   writeFileSync(join(dir, manifest.stages.act.artifact), '{');
   const broken = gate();
   assert.equal(broken.status, 1, broken.stderr);
-  assert.equal(JSON.parse(broken.stdout).readable_cases_with_unreadable_stage, 1);
+  const report = JSON.parse(broken.stdout);
+  assert.equal(report.readable_cases_with_unreadable_stage, 1);
+  assert.deepEqual(report.attention.find(r => r.run_id === 'a').unreadable_stages, ['decide', 'act']);
+  assert.ok(report.attention.every(r => r.run_id === 'a' || !Object.hasOwn(r, 'unreadable_stages')));
+  const text = spawnSync(process.execPath, [cli, 'insights', '--root', root, '--limit', '1', '--pages', '2'],
+    {encoding:'utf8'});
+  assert.equal(text.status, 0);
+  assert.match(text.stdout, /Review a: .*unreadable stages: decide, act/);
   const cases = JSON.parse(run('cases').stdout).cases;
   assert.deepEqual(cases.find(r => r.run_id === 'a').artifacts_unreadable, ['decide', 'act']);
   assert.deepEqual(cases.find(r => r.run_id === 'b').artifacts_unreadable, []);
