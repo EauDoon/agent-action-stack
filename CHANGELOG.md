@@ -24,6 +24,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Follow local case bookmarks when using Back and Forward. Clear downloads for a different case without starting a lookup.
+
 - Clear the previous inspection when the saved run ID changes and keep a delayed lookup from overwriting the new ID.
 
 - Keep the run bundle download tied to the displayed result and its bindings even if the saved case changes before download.
