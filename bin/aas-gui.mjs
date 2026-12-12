@@ -396,6 +396,7 @@ const compareResult=document.getElementById('compare-result');
 const comparisonDownload=document.getElementById("comparison-download");
 let savedToken=0;
 let savedBundle=null;
+let inspectedId="";
 const savedIdInput=document.getElementById("saved-case-id");
 const savedLink=document.getElementById("saved-link");
 const savedReport=document.getElementById("saved-report");
@@ -430,12 +431,13 @@ restoreButton.addEventListener("click",()=>{
 const inspectButton=document.getElementById('inspect-case');
 const savedDownload=document.getElementById('saved-download');
 const savedStatus=document.getElementById('saved-status');
-function clearSaved(){ savedToken++; savedBundle=null; restoreButton.disabled=true; savedReplayButton.disabled=true; savedReviewStatus.textContent=""; savedReviewResult.innerHTML=""; savedLink.style.display="none"; savedLink.removeAttribute("href"); savedReport.removeAttribute("href"); savedReport.style.display="none"; inspectButton.disabled=false; savedDownload.style.display='none'; savedDownload.removeAttribute('href'); document.getElementById('saved-summary').innerHTML=''; document.getElementById('saved-bindings').innerHTML=''; document.getElementById('saved-artifacts').innerHTML=''; savedStatus.textContent=''; }
+function clearSaved(){ savedToken++; inspectedId=""; savedBundle=null; restoreButton.disabled=true; savedReplayButton.disabled=true; savedReviewStatus.textContent=""; savedReviewResult.innerHTML=""; savedLink.style.display="none"; savedLink.removeAttribute("href"); savedReport.removeAttribute("href"); savedReport.style.display="none"; inspectButton.disabled=false; savedDownload.style.display='none'; savedDownload.removeAttribute('href'); document.getElementById('saved-summary').innerHTML=''; document.getElementById('saved-bindings').innerHTML=''; document.getElementById('saved-artifacts').innerHTML=''; savedStatus.textContent=''; }
 leftCase.addEventListener('change',clearSaved);
 async function inspectSaved(runId){
   clearSaved();
   const token=savedToken;
   if(!isReviewRunId(runId)){ savedStatus.textContent='Enter or select a valid saved run ID first.'; return; }
+  inspectedId=runId;
   inspectButton.disabled=true;
   savedStatus.textContent='Loading saved case '+runId+'...';
   try {
@@ -558,7 +560,11 @@ function renderLeftOptions(){
   const extra=carried?'<option value="'+escapeHtml(selected)+'">'+escapeHtml(selected)+' (kept from another group)</option>':'';
   leftCase.innerHTML='<option value="">(select a case)</option>'+extra+renderCaseOptions(loadedCases);
   if(loaded||carried) leftCase.value=selected;
-  else { leftCase.value=""; clearSaved(); clearComparison(); }
+  else {
+    leftCase.value="";
+    if(!inspectedId||inspectedId===selected) clearSaved();
+    clearComparison();
+  }
 }
 keepLeftCase.addEventListener('change',renderLeftOptions);
 leftCase.addEventListener('change',renderLeftOptions);
@@ -584,14 +590,15 @@ async function refreshHistory(token,mode="newest"){
   if(token!==historyToken) return;
   const cases=[...new Map([...(append?loadedCases:[]),...body.cases].map(entry=>[entry.run_id,entry])).values()].slice(0,historyGroupLimit);
   nextHistoryCursor=typeof body.next_cursor==="string"?body.next_cursor:null;
-  // Run IDs survive file loss and repair. Invalidate only if a selected
-  // summary we can compare actually changed, including during a request.
-  const changedSelection=[leftCase.value,rightCase.value].some(id=>{
+  // An inspection may come from direct lookup and still be in flight.
+  // Refresh it independently of the two comparison selectors.
+  const summaryChanged=id=>{
     const previous=loadedCases.find(entry=>entry.run_id===id);
     const current=cases.find(entry=>entry.run_id===id);
-    return previous && current && JSON.stringify(previous)!==JSON.stringify(current);
-  });
-  if(changedSelection) clearComparison();
+    return previous && JSON.stringify(previous)!==JSON.stringify(current);
+  };
+  if(inspectedId&&summaryChanged(inspectedId)) clearSaved();
+  if([leftCase.value,rightCase.value].some(summaryChanged)) clearComparison();
   loadedCases=cases; drawHistory();
   historyPageStatus.textContent=(body.unavailable?.length??0)+" unavailable entries in this page. "+(nextHistoryCursor?"Older cases remain.":"End of history.");
   updateHistoryButtons();
