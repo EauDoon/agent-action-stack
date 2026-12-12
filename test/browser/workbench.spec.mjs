@@ -311,13 +311,23 @@ test("guided inventory cases can be searched inspected and downloaded on mobile"
   await page.fill('#history-search',id);
   await expect(page.locator('#history-list li')).toHaveCount(1);
   await page.selectOption('#left-case',id);
+  const inspectionReads = [];
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (/^\/api\/(inspection|review|bundle)\//.test(path)) inspectionReads.push(path);
+  });
   await page.click('#inspect-case');
   await expect(page.locator('#saved-status')).toContainText('Inspection only');
   await expect(page.locator('#saved-summary')).toContainText('inventory');
   const downloading=page.waitForEvent('download');
   await page.click('#saved-download');
   const download=await downloading;
-  expect(download.suggestedFilename()).toContain(id);
+  expect(download.suggestedFilename()).toBe('agent-action-stack-' + id + '.json');
+  expect(JSON.parse(readFileSync(await download.path(), 'utf8')).report.run_id).toBe(id);
+  const reviewing = page.waitForEvent('download');
+  await page.click('#saved-report');
+  expect((await reviewing).suggestedFilename()).toBe('case-review-' + id + '.md');
+  expect(inspectionReads).toEqual(['/api/inspection/' + id]);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
 });
 

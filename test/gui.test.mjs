@@ -1114,13 +1114,50 @@ test('GUI history search matches the same fields as aas cases --search', () => {
   assert.deepEqual(filterHistory(summaries, 'alpha').map((entry) => entry.run_id), [alpha.run_id]);
 });
 
+test("inspection downloads follow the displayed case until it is reopened", async () => {
+  const outputRoot = mkdtempSync(join(tmpdir(), "aas-inspected-downloads-"));
+  const runId = "inspection";
+  const replace = domain => writeCase(outputRoot, runId, { report: { run_id: runId, domain, stages: {} } });
+  replace("refund");
+  const server = createGuiServer({ outputRoot });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const base = "http://127.0.0.1:" + server.address().port;
+    const document = stubDocument();
+    const ui = document.elements;
+    new Function("document", "fetch", "crypto", pageScript())(document, url => fetch(base + url), globalThis.crypto);
+    const download = async href => (await fetch(new URL(href, base))).text();
+    const expected = await Promise.all([download("/api/bundle/" + runId), download("/api/review/" + runId)]);
+    ui["saved-case-id"].value = runId;
+    await ui["lookup-case"].listeners.click();
+    const links = () => [ui["saved-download"].href, ui["saved-report"].href];
+    const first = links();
+    replace("inventory");
+    assert.match(ui["saved-summary"].innerHTML, /refund/);
+    assert.deepEqual(await Promise.all(first.map(download)), expected);
+
+    ui["left-case"].value = runId;
+    await ui["inspect-case"].listeners.click();
+    assert.match(ui["saved-summary"].innerHTML, /inventory/);
+    const second = links();
+    for (const href of first) await assert.rejects(download(href));
+    assert.equal(JSON.parse(await download(second[0])).report.domain, "inventory");
+    assert.match(await download(second[1]), /Domain: inventory/);
+    ui["left-case"].listeners.change();
+    for (const href of second) await assert.rejects(download(href));
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
 test("saved case inspection binds its download and keeps live output separate", async () => {
   const document = stubDocument(); document.elements['left-case'].value='saved-1';
   document.elements.summary.innerHTML='live result';
-  const fetch = async () => ({ json: async () => ({ manifest: {run_id: 'saved-1'}, report: {run_id: 'saved-1', domain: 'inventory', stages: {}}, stages: {} }) });
+  const bundle = { manifest: {run_id: 'saved-1'}, report: {run_id: 'saved-1', domain: 'inventory', stages: {}}, stages: {} };
+  const fetch = async () => ({ json: async () => ({ bundle, markdown: "saved review" }) });
   new Function('document','fetch','crypto',pageScript())(document,fetch,globalThis.crypto);
   await document.elements['inspect-case'].listeners.click();
-  assert.equal(document.elements['saved-download'].href, '/api/bundle/saved-1');
+  assert.deepEqual(await (await globalThis.fetch(document.elements['saved-download'].href)).json(), bundle);
   assert.match(document.elements['saved-summary'].innerHTML, /inventory/);
   assert.equal(document.elements.summary.innerHTML, 'live result');
   document.elements['left-case'].listeners.change();
@@ -1139,13 +1176,13 @@ test("direct inspection follows the first history page that reports its case", a
   const fetch = async url => {
     if (url.startsWith("/api/history")) return { json: async () => page };
     if (delay) await new Promise(resolve => { finish = resolve; });
-    return { json: async () => bundle };
+    return { json: async () => ({ bundle, markdown: "older" }) };
   };
   new Function("document", "fetch", "crypto", pageScript())(document, fetch, globalThis.crypto);
   ui["saved-case-id"].value = "older";
   await click("lookup-case");
   await click("load-history");
-  assert.equal(ui["saved-download"].href, "/api/bundle/older");
+  assert.deepEqual(await (await globalThis.fetch(ui["saved-download"].href)).json(), bundle);
   page = { cases: [{ ...saved, artifacts_unreadable: ["prove"] }] };
   await click("older-history");
   assert.equal(ui["saved-download"].href, undefined);
@@ -1166,7 +1203,7 @@ test("direct inspection follows the first history page that reports its case", a
   await click("lookup-case");
   page = { cases: [saved] };
   await click("load-history");
-  assert.equal(ui["saved-download"].href, "/api/bundle/older");
+  assert.deepEqual(await (await globalThis.fetch(ui["saved-download"].href)).json(), bundle);
 });
 
 test("history refresh tracks the inspected case independently of the left selector", async () => {
@@ -1179,7 +1216,7 @@ test("history refresh tracks the inspected case independently of the left select
   let finish;
   const fetch = async url => {
     if (url.startsWith("/api/history")) return { json: async () => ({ cases }) };
-    const response = { json: async () => ({ manifest: saved, report: saved, stages: {} }) };
+    const response = { json: async () => ({ bundle: { manifest: saved, report: saved, stages: {} }, markdown: "saved" }) };
     if (!delayed) return response;
     return new Promise(resolve => { finish = () => resolve(response); });
   };
@@ -1189,7 +1226,7 @@ test("history refresh tracks the inspected case independently of the left select
   ui["saved-case-id"].value = "saved";
   await click("lookup-case");
   await click("load-history");
-  assert.equal(ui["saved-download"].href, "/api/bundle/saved");
+  assert.equal((await (await globalThis.fetch(ui["saved-download"].href)).json()).report.run_id, "saved");
   cases = [{ ...saved, artifacts_unreadable: ["prove"] }, cases[1]];
   await click("load-history");
   assert.equal(ui["saved-download"].href, undefined);
@@ -1541,11 +1578,11 @@ test('saved replay runtime rejection precedes its worker and releases admission'
 
 test('direct saved lookup validates identity and creates a local-only bookmark',async()=>{
   const document=stubDocument();const urls=[];
-  const fetch=async url=>{urls.push(url);return {json:async()=>({manifest:{run_id:'older-case'},report:{run_id:'older-case'},stages:{}})};};
+  const fetch=async url=>{urls.push(url);return {json:async()=>({bundle:{manifest:{run_id:'older-case'},report:{run_id:'older-case'},stages:{}},markdown:'older'})};};
   new Function('document','fetch','crypto',pageScript())(document,fetch,globalThis.crypto);
   document.elements['saved-case-id'].value='../bad';await document.elements['lookup-case'].listeners.click();assert.equal(urls.length,0);
   document.elements['saved-case-id'].value='older-case';await document.elements['lookup-case'].listeners.click();
-  assert.deepEqual(urls,['/api/bundle/older-case']);assert.equal(document.elements['saved-link'].href,'#case=older-case');
+  assert.deepEqual(urls,['/api/inspection/older-case']);assert.equal(document.elements['saved-link'].href,'#case=older-case');
 });
 
 test('saved verification rereads the selected case through a worker without execution',async()=>{
@@ -1784,7 +1821,7 @@ test("saved settings restore the domain before its fault, and presets cover the 
 
   const document = stubDocument();
   const bundle = exportRunBundle("restore-faults", { outputRoot });
-  new Function("document", "fetch", "crypto", pageScript())(document, async () => ({ json: async () => bundle }), globalThis.crypto);
+  new Function("document", "fetch", "crypto", pageScript())(document, async () => ({ json: async () => ({ bundle, markdown: "review" }) }), globalThis.crypto);
   document.elements["saved-case-id"].value = "restore-faults";
   await document.elements["lookup-case"].listeners.click();
   assert.equal(document.elements["restore-settings"].disabled, false);

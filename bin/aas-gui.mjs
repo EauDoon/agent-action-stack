@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /** Lightweight local GUI for the Agent Action Stack orchestrator. */
-import { inspectCase, markdownText, renderCaseMarkdown, renderComparisonMarkdown } from "./case-review.mjs";
+import { inspectBundle, inspectCase, markdownText, renderCaseMarkdown, renderComparisonMarkdown } from "./case-review.mjs";
 import { createHash } from "node:crypto";
 import { createServer, request } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -431,7 +431,21 @@ restoreButton.addEventListener("click",()=>{
 const inspectButton=document.getElementById('inspect-case');
 const savedDownload=document.getElementById('saved-download');
 const savedStatus=document.getElementById('saved-status');
-function clearSaved(){ savedToken++; inspectedId=""; savedBundle=null; restoreButton.disabled=true; savedReplayButton.disabled=true; savedReviewStatus.textContent=""; savedReviewResult.innerHTML=""; savedLink.style.display="none"; savedLink.removeAttribute("href"); savedReport.removeAttribute("href"); savedReport.style.display="none"; inspectButton.disabled=false; savedDownload.style.display='none'; savedDownload.removeAttribute('href'); document.getElementById('saved-summary').innerHTML=''; document.getElementById('saved-bindings').innerHTML=''; document.getElementById('saved-artifacts').innerHTML=''; savedStatus.textContent=''; }
+function clearSaved(){
+  savedToken++; inspectedId=""; savedBundle=null;
+  restoreButton.disabled=true; savedReplayButton.disabled=true;
+  savedReviewStatus.textContent=""; savedReviewResult.innerHTML="";
+  savedLink.style.display="none"; savedLink.removeAttribute("href");
+  for(const link of [savedReport,savedDownload]){
+    if(link.href) URL.revokeObjectURL(link.href);
+    link.removeAttribute("href"); link.style.display="none";
+  }
+  inspectButton.disabled=false;
+  document.getElementById('saved-summary').innerHTML='';
+  document.getElementById('saved-bindings').innerHTML='';
+  document.getElementById('saved-artifacts').innerHTML='';
+  savedStatus.textContent='';
+}
 leftCase.addEventListener('change',clearSaved);
 async function inspectSaved(runId){
   clearSaved();
@@ -441,18 +455,23 @@ async function inspectSaved(runId){
   inspectButton.disabled=true;
   savedStatus.textContent='Loading saved case '+runId+'...';
   try {
-    const response=await fetch('/api/bundle/'+encodeURIComponent(runId));
-    const bundle=await response.json();
-    if(response.ok===false) throw new Error(bundle?.error ?? 'Case unavailable');
-    validateRunBundle(bundle,runId);
+    const response=await fetch('/api/inspection/'+encodeURIComponent(runId));
+    const inspection=await response.json();
+    if(response.ok===false) throw new Error(inspection?.error ?? 'Case unavailable');
+    const bundle=validateRunBundle(inspection?.bundle,runId);
+    if(typeof inspection.markdown!=="string") throw new Error("Case review unavailable.");
     const html=await bindingsModel(bundle);
     if(token!==savedToken) return;
     savedBundle=bundle; savedReplayButton.disabled=false; restoreButton.disabled=validatedRunSettings(bundle.report)===null;
-    savedIdInput.value=runId; savedLink.href='#case='+encodeURIComponent(runId); savedLink.style.display='inline-block'; savedReport.href='/api/review/'+encodeURIComponent(runId); savedReport.style.display='inline-block';
+    savedIdInput.value=runId; savedLink.href='#case='+encodeURIComponent(runId); savedLink.style.display='inline-block';
+    savedReport.download='case-review-'+runId+'.md';
+    savedReport.href=URL.createObjectURL(new Blob([inspection.markdown],{type:'text/markdown;charset=utf-8'}));
+    savedReport.style.display='inline-block';
     document.getElementById('saved-summary').innerHTML=summaryModel(bundle.report);
     document.getElementById('saved-bindings').innerHTML=html;
     document.getElementById('saved-artifacts').innerHTML=stageDetailsModel(bundle);
-    savedDownload.href='/api/bundle/'+encodeURIComponent(runId);
+    savedDownload.download='agent-action-stack-'+runId+'.json';
+    savedDownload.href=URL.createObjectURL(new Blob([JSON.stringify(bundle,null,2)+'\\n'],{type:'application/json'}));
     savedDownload.style.display='inline-block';
     savedStatus.textContent='Saved case '+runId+'. Inspection only; use imported replay for verification.';
   } catch(error){ if(token!==savedToken) return; savedStatus.textContent='Saved case unavailable: '+error.message; }
@@ -1039,12 +1058,17 @@ export function createGuiServer({
         response.writeHead(200, { "content-type": "text/markdown; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "content-disposition": 'attachment; filename="case-review-' + runId + '.md"' });
         response.end(content); return;
       }
-      if (request.method === "GET" && url.pathname.startsWith("/api/bundle/")) {
-        const runId = savedPathId(url.pathname, "/api/bundle/");
+      const inspecting = url.pathname.startsWith("/api/inspection/");
+      if (request.method === "GET" && (inspecting || url.pathname.startsWith("/api/bundle/"))) {
+        const runId = savedPathId(url.pathname, inspecting ? "/api/inspection/" : "/api/bundle/");
         if (!isReviewRunId(runId)) { sendJson(response, 400, { error: "Invalid saved run ID." }); return; }
         let bundle;
         try { bundle = exportRunBundle(runId, { outputRoot }); }
         catch (error) { sendJson(response, error.code === "ENOENT" ? 404 : 422, { error: error.code === "ENOENT" ? "Saved case not found." : "Saved case is unreadable or structurally invalid." }); return; }
+        if (inspecting) {
+          sendJson(response, 200, { bundle, markdown: renderCaseMarkdown(inspectBundle(bundle)) });
+          return;
+        }
         sendJson(response, 200, bundle, {
           "content-disposition": `attachment; filename="agent-action-stack-${runId}.json"`,
         });
