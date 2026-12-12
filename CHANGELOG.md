@@ -8,6 +8,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- The terminal case list names unreadable stage files on each affected row, including filtered pages.
 - Case insights identify the unreadable stages for each affected run in both text and JSON, including runs from older pages.
 - Case summaries, comparisons and the insights readability gate now identify missing or unreadable decision and action files alongside proof files.
 - Case insights exclude missing or invalid exit codes from exit rates and identify those runs for review.

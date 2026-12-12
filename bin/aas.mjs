@@ -2321,7 +2321,9 @@ async function runCasesCommand(args, { asJson, outputRoot = DEFAULT_PATHS.output
     for (const entry of cases) {
       process.stdout.write(
         `${entry.run_id} outcome=${entry.outcome ?? "none"} policy=${entry.policy_id ?? "none"} `
-          + `review=${entry.review_verdict ?? "none"} exit=${entry.exit_code ?? "?"}\n`,
+          + `review=${entry.review_verdict ?? "none"} exit=${entry.exit_code ?? "?"}`
+          + (entry.artifacts_unreadable.length ? ` unreadable_stages=${entry.artifacts_unreadable.join(",")}` : "")
+          + "\n",
       );
     }
   }
