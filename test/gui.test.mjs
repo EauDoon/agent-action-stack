@@ -1612,6 +1612,49 @@ test('saved replay runtime rejection precedes its worker and releases admission'
   }finally{await new Promise(resolve=>server.close(resolve));}
 });
 
+test("editing the saved ID retires downloads and a delayed lookup cannot replace the new input", async () => {
+  const document = stubDocument();
+  const ui = document.elements;
+  const requests = [];
+  const fetchCase = url => new Promise(resolve => {
+    const run_id = url.split("/").at(-1);
+    const bundle = { manifest: { run_id }, report: { run_id }, stages: {} };
+    requests.push(() => resolve({ json: async () => ({ bundle, markdown: run_id }) }));
+  });
+  new Function("document", "fetch", "crypto", pageScript())(document, fetchCase, globalThis.crypto);
+  const input = ui["saved-case-id"];
+  const type = value => {
+    input.value = value;
+    input.listeners.input();
+  };
+  const lookup = ui["lookup-case"].listeners.click;
+  type("first");
+  const first = lookup();
+  requests[0]();
+  await first;
+  const links = [ui["saved-report"].href, ui["saved-download"].href];
+  type(" first ");
+  assert.equal(ui["saved-download"].href, links[1]);
+  type("second");
+  assert.equal(requests.length, 1);
+  for (const id of ["saved-link", "saved-report", "saved-download"]) assert.equal(ui[id].href, undefined);
+  for (const link of links) await assert.rejects(fetch(link));
+  assert.equal(ui["saved-summary"].innerHTML, "");
+  assert.equal(ui["replay-saved"].disabled, true);
+  const pending = lookup();
+  type("third");
+  assert.equal(ui["inspect-case"].disabled, false);
+  requests[1]();
+  await pending;
+  assert.equal(input.value, "third");
+  assert.equal(ui["saved-download"].href, undefined);
+  const third = lookup();
+  requests[2]();
+  await third;
+  assert.equal(ui["saved-link"].href, "#case=third");
+  assert.equal(requests.length, 3);
+});
+
 test('direct saved lookup validates identity and creates a local-only bookmark',async()=>{
   const document=stubDocument();const urls=[];
   const fetch=async url=>{urls.push(url);return {json:async()=>({bundle:{manifest:{run_id:'older-case'},report:{run_id:'older-case'},stages:{}},markdown:'older'})};};

@@ -24,6 +24,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Clear the previous inspection when the saved run ID changes and keep a delayed lookup from overwriting the new ID.
+
 - Keep the run bundle download tied to the displayed result and its bindings even if the saved case changes before download.
 
 - Keep the saved case JSON and Markdown review consistent with the displayed inspection when the files change before download.

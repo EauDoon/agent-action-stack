@@ -358,6 +358,16 @@ test('saved case review supports keyboard lookup verification handoff and local 
   expect(executions).toBe(1);
   const downloading=page.waitForEvent('download');await page.click('#saved-report');
   const report=await downloading;expect(readFileSync(await report.path(),'utf8')).toContain('This export performs no receipt verification.');
+  await page.fill('#saved-case-id','another-case');
+  await expect(page.locator('#saved-download')).toBeHidden();
+  await expect(page.locator('#saved-report')).toBeHidden();
+  await expect(page.locator('#saved-link')).toBeHidden();
+  await expect(page.locator('#saved-summary')).toBeEmpty();
+  await expect(page.locator('#saved-review-result')).toBeEmpty();
+  await expect(page.locator('#restore-settings')).toBeDisabled();
+  await expect(page.locator('#replay-saved')).toBeDisabled();
+  await page.fill('#saved-case-id',runId);
+  await page.click('#lookup-case');
   await page.click('#saved-link');await page.reload();await expect(page.locator('#saved-case-id')).toHaveValue(runId);expect(executions).toBe(1);
   await page.fill('#saved-case-id','missing-case');await page.click('#lookup-case');await expect(page.locator('#saved-status')).toContainText('not found');await expect(page.locator('#saved-report')).toBeHidden();
   await runStack(page,{response:'fail'});const second=JSON.parse(await page.locator('#output').textContent()).run_id;
