@@ -1200,6 +1200,61 @@ test("saved case inspection binds its download and keeps live output separate", 
   assert.equal(document.elements['saved-download'].href, undefined);
 });
 
+test("first history page retires a changed direct inspection in either response order", async () => {
+  const outputRoot = mkdtempSync(join(tmpdir(), "aas-first-summary-"));
+  const runId = "saved";
+  const replace = outcome => writeCase(outputRoot, runId, {
+    report: { run_id: runId, stages: { act: { outcome } } },
+  });
+  const server = createGuiServer({ outputRoot });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const base = "http://127.0.0.1:" + server.address().port;
+    for (const late of [false, true]) {
+      const document = stubDocument();
+      const ui = document.elements;
+      let signal, resume;
+      const started = new Promise(resolve => { signal = resolve; });
+      const delivery = new Promise(resolve => { resume = resolve; });
+      const request = async url => {
+        const response = await fetch(base + url);
+        if (url.startsWith("/api/inspection/")) {
+          signal();
+          await delivery;
+        }
+        return response;
+      };
+      new Function("document", "fetch", "crypto", pageScript())(document, request, globalThis.crypto);
+      ui["history-search"].value = ui["history-outcome"].value = "";
+      replace("disputed");
+      ui["saved-case-id"].value = runId;
+      const pending = ui["lookup-case"].listeners.click();
+      await started;
+      if (!late) {
+        resume();
+        await pending;
+        assert.ok(ui["saved-download"].href);
+      }
+      replace("settled");
+      await ui["load-history"].listeners.click();
+      resume();
+      await pending;
+      assert.match(ui["history-list"].innerHTML, /outcome settled/);
+      assert.equal(ui["saved-download"].href, undefined);
+      assert.equal(ui["saved-summary"].innerHTML, "");
+      assert.equal(ui["replay-saved"].disabled, true);
+      assert.equal(ui["saved-case-id"].value, runId);
+      await ui["lookup-case"].listeners.click();
+      const link = ui["saved-download"].href;
+      await ui["load-history"].listeners.click();
+      assert.equal(ui["saved-download"].href, link);
+      assert.equal((await (await fetch(link)).json()).report.stages.act.outcome, "settled");
+    }
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
 test("direct inspection follows the first history page that reports its case", async () => {
   const document = stubDocument();
   const ui = document.elements;

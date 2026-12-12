@@ -348,6 +348,9 @@ test('saved case review supports keyboard lookup verification handoff and local 
   await runStack(page,{domain:'inventory',fault:'duplicate',prove:'rail'});
   const runId=JSON.parse(await page.locator('#output').textContent()).run_id;
   await page.fill('#saved-case-id',runId);await page.locator('#lookup-case').focus();await page.keyboard.press('Enter');
+  await page.click('#load-history');
+  await expect(page.locator('#history-list')).toContainText(runId);
+  await expect(page.locator('#saved-download')).toBeVisible();
   await expect(page.locator('#saved-summary')).toContainText('inventory');
   await page.locator('#saved-artifacts details').first().locator('summary').click();
   await expect(page.locator('#saved-artifacts pre').first()).toBeVisible();

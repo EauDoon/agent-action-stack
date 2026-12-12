@@ -19,6 +19,7 @@ import {
   runCapture,
   selectPython,
   stackVersion,
+  summarizeRunData,
 } from "./aas.mjs";
 import { assertFullStackNodeVersion, isEntrypoint } from "../scripts/bootstrap.mjs";
 
@@ -397,6 +398,7 @@ const comparisonDownload=document.getElementById("comparison-download");
 let savedToken=0;
 let savedBundle=null;
 let inspectedId="";
+let inspectedSummary;
 const savedIdInput=document.getElementById("saved-case-id");
 const savedLink=document.getElementById("saved-link");
 const savedReport=document.getElementById("saved-report");
@@ -441,7 +443,7 @@ function offerBundle(link,bundle){
   link.style.display='inline-block';
 }
 function clearSaved(){
-  savedToken++; inspectedId=""; savedBundle=null;
+  savedToken++; inspectedId=""; savedBundle=null; inspectedSummary=undefined;
   restoreButton.disabled=true; savedReplayButton.disabled=true;
   savedReviewStatus.textContent=""; savedReviewResult.innerHTML="";
   savedLink.style.display="none"; savedLink.removeAttribute("href");
@@ -454,6 +456,17 @@ function clearSaved(){
   document.getElementById('saved-bindings').innerHTML='';
   document.getElementById('saved-artifacts').innerHTML='';
   savedStatus.textContent='';
+}
+// A direct lookup can precede the first page containing its case. Either
+// response can arrive first, so keep the first summary until both agree.
+function checkInspectedSummary(summary){
+  if(!summary) return true;
+  const snapshot=JSON.stringify(summary);
+  inspectedSummary??=snapshot;
+  if(inspectedSummary===snapshot) return true;
+  clearSaved();
+  savedStatus.textContent="This saved case changed. Inspect it again to refresh the details.";
+  return false;
 }
 leftCase.addEventListener('change',clearSaved);
 // An earlier lookup may still be loading when the operator starts typing another ID.
@@ -482,7 +495,7 @@ async function inspectSaved(runId){
     const bundle=validateRunBundle(inspection?.bundle,runId);
     if(typeof inspection.markdown!=="string") throw new Error("Case review unavailable.");
     const html=await bindingsModel(bundle);
-    if(token!==savedToken) return;
+    if(token!==savedToken||!checkInspectedSummary(inspection.summary)) return;
     savedBundle=bundle; savedReplayButton.disabled=false; restoreButton.disabled=validatedRunSettings(bundle.report)===null;
     savedIdInput.value=runId; savedLink.href='#case='+encodeURIComponent(runId); savedLink.style.display='inline-block';
     savedReport.download='case-review-'+runId+'.md';
@@ -659,11 +672,11 @@ async function refreshHistory(token,mode="newest"){
     const current=cases.find(entry=>entry.run_id===id);
     return previous && JSON.stringify(previous)!==JSON.stringify(current);
   };
-  // A case opened by ID may have no prior summary to compare. Only the
-  // incoming page can tell us that a previously readable file is now missing.
-  if(inspectedId && (summaryChanged(inspectedId)
-    || body.unavailable?.includes(inspectedId)
-    || body.cases.some(entry=>entry.run_id===inspectedId && entry.artifacts_unreadable?.length))) clearSaved();
+  if(inspectedId){
+    const incoming=body.cases.find(entry=>entry.run_id===inspectedId);
+    if(summaryChanged(inspectedId)||body.unavailable?.includes(inspectedId)||incoming?.artifacts_unreadable?.length) clearSaved();
+    else checkInspectedSummary(incoming);
+  }
   if([leftCase.value,rightCase.value].some(summaryChanged)) clearComparison();
   if(keptComparison){
     const id=keptComparison.id;
@@ -1089,7 +1102,8 @@ export function createGuiServer({
         try { bundle = exportRunBundle(runId, { outputRoot }); }
         catch (error) { sendJson(response, error.code === "ENOENT" ? 404 : 422, { error: error.code === "ENOENT" ? "Saved case not found." : "Saved case is unreadable or structurally invalid." }); return; }
         if (inspecting) {
-          sendJson(response, 200, { bundle, markdown: renderCaseMarkdown(inspectBundle(bundle)) });
+          const summary = summarizeRunData(bundle.manifest, bundle.report, bundle.stages.prove);
+          sendJson(response, 200, { bundle, summary, markdown: renderCaseMarkdown(inspectBundle(bundle)) });
           return;
         }
         sendJson(response, 200, bundle, {
