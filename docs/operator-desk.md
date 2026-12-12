@@ -12,6 +12,8 @@ In the local GUI, load recent cases and choose **Unreadable stage**. The list na
 
 History holds up to 250 readable summaries at a time. If more remain, **Load next group of older cases** starts immediately after the last loaded page. A successful load replaces the current list and clears comparison selections by default. To compare across groups, select the left case and check **Keep the left case across history groups** before loading the next group. Choose the right case there and select **Compare selected cases**. Only the left ID travels with you. It does not count toward the new list or its filters. Uncheck the box to release an outside selection and clear its comparison. Filters stay active. A failed request preserves the group so you can retry. Use **Load history** to return to the newest cases.
 
+If one case is missing, the comparison also lists any unreadable stages in the other case. Restore all listed files and compare again. The same details appear in `aas compare` text, Markdown and JSON output.
+
 Run each command from the checkout. Examples use the default output root, `.out`. Append `--root PATH` to choose another store. Each successful command prints one JSON document. Supply the current `rev` from `show` or the previous successful update.
 
 ```sh

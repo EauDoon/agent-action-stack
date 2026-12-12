@@ -24,6 +24,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Show unreadable stages in the available case even when the other case cannot be loaded for comparison.
+
 - `desk changes` now includes narrative returns and distinguishes pending responses, resubmissions and recorded case decisions across reopened reviews.
 
 ## [2.9.0] - 2026-12-01
