@@ -169,8 +169,13 @@ export function parseCasePageArgs(args) {
 }
 
 export function inspectCase(runId, options = {}) {
-  const bundle = exportRunBundle(runId, options);
+  return inspectBundle(exportRunBundle(runId, options));
+}
+
+/** Describe an already exported case without reading its files a second time. */
+export function inspectBundle(bundle) {
   const report = bundle.report;
+  const runId = report.run_id;
   const review = bundle.stages.prove?.result;
   const rail = bundle.stages.act?.rail_bundle;
   const failedRules = (Array.isArray(bundle.stages.decide?.rule_results) ? bundle.stages.decide.rule_results : []).filter(rule => rule?.passed === false);

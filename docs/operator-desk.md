@@ -14,6 +14,8 @@ History holds up to 250 readable summaries at a time. If more remain, **Load nex
 
 **Download comparison review** saves the Markdown for the result on screen, even if the saved files change before you download it. Select **Compare selected cases** again to compare the current files.
 
+**Download selected saved case** and **Download case review** use the inspected bundle. Both files reflect what you opened, even if the saved case changes later. Inspect the case again to refresh both downloads. **Verify saved case** still reads the current files.
+
 A saved inspection follows the case you opened, including a direct lookup by ID. If its loaded summary changes or leaves the refreshed list, the GUI clears the old details and links. If you looked up an older case before loading its page, the inspection stays open until a page reports that case unavailable or a stage unreadable. Inspect the case again to load the current files. Refreshing an unchanged case keeps its inspection open even with no left case selected.
 
 If one case is missing, the comparison also lists any unreadable stages in the other case. Restore all listed files and compare again. The same details appear in `aas compare` text, Markdown and JSON output.

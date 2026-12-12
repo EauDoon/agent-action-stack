@@ -24,6 +24,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Keep the saved case JSON and Markdown review consistent with the displayed inspection when the files change before download.
+
 - Download the comparison shown in the GUI even when a saved case changes before you click the download link.
 
 - Clear a comparison and its download link when an older history page reveals that a kept left case has changed or become unavailable.
