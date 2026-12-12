@@ -1085,6 +1085,45 @@ test("saved case inspection binds its download and keeps live output separate", 
   assert.equal(document.elements['saved-download'].href, undefined);
 });
 
+test("history refresh tracks the inspected case independently of the left selector", async () => {
+  const document = stubDocument();
+  const ui = document.elements;
+  const click = id => ui[id].listeners.click();
+  const saved = { run_id: "saved" };
+  let cases = [saved, { run_id: "other" }];
+  let delayed = false;
+  let finish;
+  const fetch = async url => {
+    if (url.startsWith("/api/history")) return { json: async () => ({ cases }) };
+    const response = { json: async () => ({ manifest: saved, report: saved, stages: {} }) };
+    if (!delayed) return response;
+    return new Promise(resolve => { finish = () => resolve(response); });
+  };
+  new Function("document", "fetch", "crypto", pageScript())(document, fetch, globalThis.crypto);
+  ui["left-case"].value = "";
+  await click("load-history");
+  ui["saved-case-id"].value = "saved";
+  await click("lookup-case");
+  await click("load-history");
+  assert.equal(ui["saved-download"].href, "/api/bundle/saved");
+  cases = [{ ...saved, artifacts_unreadable: ["prove"] }, cases[1]];
+  await click("load-history");
+  assert.equal(ui["saved-download"].href, undefined);
+  assert.equal(ui["saved-summary"].innerHTML, "");
+  assert.equal(ui["replay-saved"].disabled, true);
+  ui["left-case"].value = "other";
+  delayed = true;
+  const pending = click("lookup-case");
+  cases = [saved, cases[1]];
+  await click("load-history");
+  finish();
+  await pending;
+  assert.equal(ui["saved-report"].href, undefined);
+  assert.equal(ui["inspect-case"].disabled, false);
+  assert.equal(ui["saved-case-id"].value, "saved");
+  assert.equal(ui["left-case"].value, "other");
+});
+
 test("scenario presets prepare explicit synthetic workflows without calling execution", () => {
   const document=stubDocument(); let calls=0;
   document.elements.domain.value='inventory';

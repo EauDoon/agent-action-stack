@@ -24,6 +24,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Clear stale saved inspections and pending results when the inspected case changes on refresh. Keep an unchanged direct lookup open without a left selection.
+
 - Clear stale comparison results and the Markdown download link when a history refresh shows changes to a selected case.
 
 - Show unreadable stages in the available case even when the other case cannot be loaded for comparison.
