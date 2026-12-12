@@ -323,11 +323,12 @@ function pageScript() {
 
 function stubDocument() {
   const elements = {};
-  for (const id of ["response", "fault", "dispute", "prove", "run", "run-status", "download", "output", "summary", "bindings", "case-file", "replay", "import-status", "import-result", "load-history", "left-case", "right-case", "compare", "compare-status", "compare-result", "history-list", "domain", "history-search", "history-outcome", "history-count", "inspect-case", "saved-download", "saved-status", "saved-summary", "saved-bindings", "scenario", "apply-scenario", "scenario-note", "restore-settings", "older-history", "history-page-status", "saved-case-id", "lookup-case", "saved-link", "replay-saved", "saved-review-status", "saved-review-result", "saved-artifacts", "saved-report", "comparison-download"]) {
+  for (const id of ["response", "fault", "dispute", "prove", "run", "run-status", "download", "output", "summary", "bindings", "case-file", "replay", "import-status", "import-result", "load-history", "left-case", "right-case", "compare", "compare-status", "compare-result", "history-list", "domain", "history-search", "history-outcome", "history-unreadable-stage", "history-count", "inspect-case", "saved-download", "saved-status", "saved-summary", "saved-bindings", "scenario", "apply-scenario", "scenario-note", "restore-settings", "older-history", "history-page-status", "saved-case-id", "lookup-case", "saved-link", "replay-saved", "saved-review-status", "saved-review-result", "saved-artifacts", "saved-report", "comparison-download"]) {
     elements[id] = { value: "pass", checked: false, disabled: false, textContent: "", innerHTML: "", href: null, style: {}, listeners: {},
       addEventListener(name, fn) { const prior = this.listeners[name]; this.listeners[name] = prior ? (...args) => { prior(...args); return fn(...args); } : fn; },
       removeAttribute(name) { delete this[name]; } };
   }
+  elements["history-unreadable-stage"].value = "";
   elements.response.value = "pass";
   elements.fault.value = "duplicate";
   elements.prove.value = "rail";
@@ -991,6 +992,19 @@ test("history search matches case metadata without broadening outcome filters", 
   assert.deepEqual(filterHistory(cases, 'inventory', 'compensated'), []);
   assert.deepEqual(filterHistory(cases, 'recorded'), [cases[1]]);
   assert.deepEqual(filterHistory(cases), cases);
+});
+
+test('history names unreadable files and intersects stage, outcome and search filters', () => {
+  const first = {run_id:'first', outcome:'disputed', artifacts_unreadable:['act', 'prove']};
+  const second = {run_id:'second', outcome:'settled', artifacts_unreadable:['decide']};
+  const cases = [first, second, {run_id:'ok', artifacts_unreadable:[]}, {run_id:'old'}];
+  assert.deepEqual(filterHistory(cases, '', '', 'any'), [first, second]);
+  assert.deepEqual(filterHistory(cases, '', '', 'prove'), [first]);
+  assert.deepEqual(filterHistory(cases, 'first', 'disputed', 'act'), [first]);
+  assert.deepEqual(filterHistory(cases, 'first', '', 'decide'), []);
+  assert.deepEqual(filterHistory(cases, '', 'disputed', 'decide'), []);
+  assert.match(historyModel([first]), /Unreadable stages: act, prove/);
+  assert.doesNotMatch(historyModel(cases.slice(2)), /Unreadable/);
 });
 
 test('GUI history search matches the same fields as aas cases --search', () => {

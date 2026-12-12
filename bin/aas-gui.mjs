@@ -266,19 +266,24 @@ function renderCaseOptions(cases) {
  * is written out rather than imported because this function is embedded in the
  * page script, where module scope does not exist; a test pins the two together.
  */
-export function filterHistory(cases, query = "", outcome = "") {
+export function filterHistory(cases, query = "", outcome = "", unreadableStage = "") {
   const needle = String(query).trim().toLowerCase();
   const searchable = ["run_id", "domain", "policy_id", "action_id", "outcome", "review_verdict", "evidence_digest"];
   // A case without an act outcome (refused, errored, or no receipt) is "none",
   // as `aas cases --outcome none` treats it.
   return (Array.isArray(cases) ? cases : []).filter((entry) => (!outcome || (entry.outcome ?? "none") === outcome)
+    && (!unreadableStage || entry.artifacts_unreadable?.some(stage => unreadableStage === "any" || stage === unreadableStage))
     && searchable.some((key) => typeof entry[key] === "string" && entry[key].toLowerCase().includes(needle)));
 }
 
 export function historyModel(cases) {
   const list = Array.isArray(cases) ? cases : [];
   if (list.length === 0) return "<p>No cases yet.</p>";
-  return `<ul>${list.map((entry) => `<li>${escapeHtml(entry.run_id)} — outcome ${escapeHtml(entry.outcome ?? "none")}, policy ${escapeHtml(entry.policy_id ?? "none")}, review ${escapeHtml(entry.review_verdict ?? "none")}</li>`).join("")}</ul>`;
+  return `<ul>${list.map((entry) => {
+    const warning = entry.artifacts_unreadable?.length
+      ? ` <strong>Unreadable stages: ${escapeHtml(entry.artifacts_unreadable.join(", "))}</strong>` : "";
+    return `<li>${escapeHtml(entry.run_id)} — outcome ${escapeHtml(entry.outcome ?? "none")}, policy ${escapeHtml(entry.policy_id ?? "none")}, review ${escapeHtml(entry.review_verdict ?? "none")}${warning}</li>`;
+  }).join("")}</ul>`;
 }
 
 export function validateRunBundle(bundle, runId) {
@@ -461,12 +466,14 @@ const olderHistoryButton=document.getElementById("older-history");
 const historyPageStatus=document.getElementById("history-page-status");
 let loadedCases=[];
 function drawHistory(){
-  const cases=filterHistory(loadedCases,document.getElementById("history-search").value,document.getElementById("history-outcome").value);
-  historyList.innerHTML=historyModel(cases);
-  document.getElementById("history-count").textContent=cases.length+" of "+loadedCases.length+" loaded cases shown. Search filters the list; comparison selectors retain all loaded cases.";
+  const cases=filterHistory(loadedCases,document.getElementById("history-search").value,
+    document.getElementById("history-outcome").value,document.getElementById("history-unreadable-stage").value);
+  historyList.innerHTML=loadedCases.length && !cases.length ? "<p>No matching cases in loaded history.</p>" : historyModel(cases);
+  document.getElementById("history-count").textContent=cases.length+" of "+loadedCases.length+" loaded cases shown. Filters apply to this list only. Comparison selectors retain all loaded cases.";
 }
 document.getElementById("history-search").addEventListener("input",drawHistory);
 document.getElementById("history-outcome").addEventListener("change",drawHistory);
+document.getElementById("history-unreadable-stage").addEventListener("change",drawHistory);
 function clearComparison(){ compareToken++; comparisonDownload.removeAttribute("href"); comparisonDownload.style.display="none"; compareResult.innerHTML=""; compareStatus.textContent=""; compareButton.disabled=false; }
 leftCase.addEventListener("change",clearComparison);
 rightCase.addEventListener("change",clearComparison);
@@ -646,6 +653,7 @@ export function renderPage() {
 <button id="older-history" disabled>Load older cases</button><p id="history-page-status" role="status"></p>
 <label>Search loaded cases <input id="history-search" type="search" placeholder="Run, policy, domain, review"></label>
 <label>Outcome <select id="history-outcome"><option value="">all</option><option value="settled">settled</option><option value="compensated">compensated</option><option value="disputed">disputed</option><option value="none">none (no outcome)</option></select></label>
+<label>Unreadable stage <select id="history-unreadable-stage"><option value="">all cases</option><option value="any">any unreadable stage</option><option value="decide">decide</option><option value="act">act</option><option value="prove">prove</option></select></label>
 <p id="history-count" role="status" aria-live="polite">Load recent cases to search. The bounded history may omit older or unreadable cases.</p>
 <label>Left <select id="left-case"><option value="">(select a case)</option></select></label>
 <label>Right <select id="right-case"><option value="">(select a case)</option></select></label>
