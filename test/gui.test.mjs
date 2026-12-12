@@ -986,6 +986,41 @@ test("history refresh does not strand comparisons and selection changes invalida
   assert.equal(document.elements['compare-result'].innerHTML, '');
 });
 
+test("a changed selected summary clears stale comparisons and ignores late responses", async () => {
+  const document = stubDocument();
+  const ui = document.elements;
+  const click = id => ui[id].listeners.click();
+  let cases = [{run_id:"a"}, {run_id:"b"}, {run_id:"c"}];
+  let finish;
+  const fetch = async url => url.startsWith("/api/compare")
+    ? new Promise(resolve => { finish = () => resolve({json:async () => ({classification:"identical"})}); })
+    : {json:async () => ({cases})};
+  new Function("document", "fetch", "crypto", pageScript())(document, fetch, globalThis.crypto);
+  await click("load-history");
+  ui["left-case"].value = "a";
+  ui["right-case"].value = "b";
+  const first = click("compare");
+  finish();
+  await first;
+  cases = [cases[0], cases[1], {run_id:"c", outcome:"settled"}];
+  await click("load-history");
+  assert.match(ui["compare-result"].innerHTML, /identical/);
+  cases = [cases[0], {run_id:"b", artifacts_unreadable:["prove"]}];
+  await click("load-history");
+  assert.equal(ui["compare-result"].innerHTML, "");
+  assert.equal(ui["comparison-download"].href, undefined);
+  const pending = click("compare");
+  cases = [{run_id:"a", outcome:"settled"}, cases[1]];
+  await click("load-history");
+  finish();
+  await pending;
+  assert.equal(ui["compare-result"].innerHTML, "");
+  assert.equal(ui["comparison-download"].href, undefined);
+  assert.equal(ui["left-case"].value, "a");
+  assert.equal(ui["right-case"].value, "b");
+  assert.equal(ui.compare.disabled, false);
+});
+
 test("history search matches case metadata without broadening outcome filters", () => {
   const cases = [{run_id: 'A', policy_id: 'Inventory-Gate', domain: 'inventory', outcome: 'settled'}, {run_id: 'B', review_verdict: 'recorded', outcome: 'compensated'}];
   assert.deepEqual(filterHistory(cases, ' INVENTORY ', 'settled'), [cases[0]]);

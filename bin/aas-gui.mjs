@@ -584,6 +584,14 @@ async function refreshHistory(token,mode="newest"){
   if(token!==historyToken) return;
   const cases=[...new Map([...(append?loadedCases:[]),...body.cases].map(entry=>[entry.run_id,entry])).values()].slice(0,historyGroupLimit);
   nextHistoryCursor=typeof body.next_cursor==="string"?body.next_cursor:null;
+  // Run IDs survive file loss and repair. Invalidate only if a selected
+  // summary we can compare actually changed, including during a request.
+  const changedSelection=[leftCase.value,rightCase.value].some(id=>{
+    const previous=loadedCases.find(entry=>entry.run_id===id);
+    const current=cases.find(entry=>entry.run_id===id);
+    return previous && current && JSON.stringify(previous)!==JSON.stringify(current);
+  });
+  if(changedSelection) clearComparison();
   loadedCases=cases; drawHistory();
   historyPageStatus.textContent=(body.unavailable?.length??0)+" unavailable entries in this page. "+(nextHistoryCursor?"Older cases remain.":"End of history.");
   updateHistoryButtons();
