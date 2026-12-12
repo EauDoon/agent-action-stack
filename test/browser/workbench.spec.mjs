@@ -383,6 +383,25 @@ test('saved case review supports keyboard lookup verification handoff and local 
   expect(comparison.suggestedFilename()).toBe('case-comparison.md');
   expect(comparisons).toHaveLength(1);
   await page.selectOption('#right-case',runId);await expect(page.locator('#comparison-download')).toBeHidden();
+  const inspections = [];
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/api/inspection/')) inspections.push(request.url());
+  });
+  await page.fill('#saved-case-id', second);
+  await page.click('#lookup-case');
+  await page.click('#saved-link');
+  await expect(page.locator('#saved-download')).toBeVisible();
+  await page.goBack();
+  await expect(page.locator('#saved-case-id')).toHaveValue(runId);
+  await expect(page.locator('#saved-download')).toBeHidden();
+  await expect(page.locator('#replay-saved')).toBeDisabled();
+  await page.goForward();
+  await expect(page.locator('#saved-case-id')).toHaveValue(second);
+  await expect(page.locator('#saved-link')).toBeHidden();
+  expect(inspections).toHaveLength(1);
+  expect(executions).toBe(2);
+  await page.click('#lookup-case');
+  await expect(page.locator('#saved-link')).toHaveAttribute('href', '#case=' + second);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
 });
 
