@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /** Lightweight local GUI for the Agent Action Stack orchestrator. */
-import { inspectCase, renderCaseMarkdown, renderComparisonMarkdown } from "./case-review.mjs";
+import { inspectCase, markdownText, renderCaseMarkdown, renderComparisonMarkdown } from "./case-review.mjs";
 import { createHash } from "node:crypto";
 import { createServer, request } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -350,7 +350,7 @@ export function scenarioPreset(name) {
  * Helpers the page script runs in the browser. Listed once so the rendered
  * page and the smoke test cannot disagree about what is embedded.
  */
-const PAGE_HELPERS = [demoFaults, faultOptions, stageDetailsModel, isReviewRunId, validatedRunSettings, scenarioPreset, filterHistory, validateRunBundle, escapeHtml, stageHeadline, summaryModel, bindingsModel, replayResultModel, compareModel, historyModel, renderCaseOptions, sha256HexText];
+const PAGE_HELPERS = [demoFaults, faultOptions, stageDetailsModel, isReviewRunId, validatedRunSettings, scenarioPreset, filterHistory, validateRunBundle, escapeHtml, stageHeadline, summaryModel, bindingsModel, replayResultModel, compareModel, markdownText, renderComparisonMarkdown, historyModel, renderCaseOptions, sha256HexText];
 
 function normalizeNewlines(text) {
   return text.replace(/\r\n?/g, "\n");
@@ -480,7 +480,16 @@ function drawHistory(){
 document.getElementById("history-search").addEventListener("input",drawHistory);
 document.getElementById("history-outcome").addEventListener("change",drawHistory);
 document.getElementById("history-unreadable-stage").addEventListener("change",drawHistory);
-function clearComparison(){ compareToken++; keptComparison=null; comparisonDownload.removeAttribute("href"); comparisonDownload.style.display="none"; compareResult.innerHTML=""; compareStatus.textContent=""; compareButton.disabled=false; }
+function clearComparison(){
+  compareToken++;
+  keptComparison=null;
+  if(comparisonDownload.href) URL.revokeObjectURL(comparisonDownload.href);
+  comparisonDownload.removeAttribute("href");
+  comparisonDownload.style.display="none";
+  compareResult.innerHTML="";
+  compareStatus.textContent="";
+  compareButton.disabled=false;
+}
 // A kept case outside loaded history has no summary to compare yet.
 // The older page and the comparison can arrive in either order.
 function checkKeptLeft(summary){
@@ -633,10 +642,9 @@ loadHistoryButton.addEventListener('click',function(){ return refreshHistory(++h
 olderHistoryButton.addEventListener('click',function(){ return refreshHistory(++historyToken,"append"); });
 nextHistoryGroupButton.addEventListener('click',function(){ return refreshHistory(++historyToken,"next"); });
 compareButton.addEventListener('click',async()=>{
-  const token=++compareToken;
-  comparisonDownload.removeAttribute("href"); comparisonDownload.style.display="none";
+  clearComparison();
+  const token=compareToken;
   compareButton.disabled=true;
-  compareResult.innerHTML='';
   if(!leftCase.value||!rightCase.value){ compareStatus.textContent='Select two cases to compare.'; compareButton.disabled=false; return; }
   compareStatus.textContent='Comparing...';
   keptComparison=keepLeftCase.checked && !loadedCases.some(entry=>entry.run_id===leftCase.value)
@@ -649,7 +657,10 @@ compareButton.addEventListener('click',async()=>{
   } catch(error){ if(token!==compareToken) return; compareStatus.textContent='Comparison failed: '+error.message; compareButton.disabled=false; return; }
   if(token!==compareToken||!checkKeptLeft(body.left??null)) return;
   compareResult.innerHTML=compareModel(body);
-  comparisonDownload.href='/api/compare?a='+encodeURIComponent(leftCase.value)+'&b='+encodeURIComponent(rightCase.value)+'&format=markdown';comparisonDownload.style.display='inline-block';
+  // A later request might compare a different version of the same cases.
+  const review=new Blob([renderComparisonMarkdown(body)],{type:"text/markdown;charset=utf-8"});
+  comparisonDownload.href=URL.createObjectURL(review);
+  comparisonDownload.style.display="inline-block";
   compareStatus.textContent='';
   compareButton.disabled=false;
 });
@@ -720,7 +731,7 @@ export function renderPage() {
 <label><input type="checkbox" id="keep-left-case"> Keep the left case across history groups</label>
 <label>Right <select id="right-case"><option value="">(select a case)</option></select></label>
 <button id="compare">Compare selected cases</button>
-<a id="comparison-download" class="download" download>Download comparison review</a>
+<a id="comparison-download" class="download" download="case-comparison.md">Download comparison review</a>
 <button id="inspect-case">Inspect left case</button>
 <label>Saved run ID <input id="saved-case-id" type="text" maxlength="200" placeholder="Enter an exact saved run ID"></label><button id="lookup-case">Inspect by ID</button>
 <a id="saved-link" class="download">Bookmark this local case</a>
