@@ -24,6 +24,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Download the comparison shown in the GUI even when a saved case changes before you click the download link.
+
 - Clear a comparison and its download link when an older history page reveals that a kept left case has changed or become unavailable.
 
 - Clear a direct inspection if its first history page reports an unavailable case or unreadable stage.

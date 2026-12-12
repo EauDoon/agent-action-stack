@@ -1404,6 +1404,33 @@ test('GUI loads older history pages while retaining selected comparison cases',a
   assert.equal(document.elements['older-history'].disabled,true);
 });
 
+test('the comparison download keeps the displayed review until the next comparison', async () => {
+  const document = stubDocument();
+  const ui = document.elements;
+  const left = { run_id: "first" };
+  const right = { run_id: "second" };
+  const original = { classification: "identical", left, right };
+  const changed = { classification: "different", left, right,
+    differences: [{ field: "flow", left: "manual", right: "standard" }] };
+  let current = original;
+  const request = async () => ({ json: async () => current });
+  new Function("document", "fetch", "crypto", pageScript())(document, request, globalThis.crypto);
+  ui["left-case"].value = left.run_id;
+  ui["right-case"].value = right.run_id;
+  await ui.compare.listeners.click();
+  const first = ui["comparison-download"].href;
+  current = changed;
+  assert.match(ui["compare-result"].innerHTML, /identical/);
+  assert.equal(await (await fetch(first)).text(), renderComparisonMarkdown(original));
+  await ui.compare.listeners.click();
+  const second = ui["comparison-download"].href;
+  await assert.rejects(fetch(first));
+  assert.equal(await (await fetch(second)).text(), renderComparisonMarkdown(changed));
+  ui["right-case"].listeners.change();
+  assert.equal(ui["comparison-download"].href, undefined);
+  await assert.rejects(fetch(second));
+});
+
 test('a kept left case survives history changes until explicitly released', async () => {
   const document = stubDocument();
   const ui = document.elements;
@@ -1428,7 +1455,10 @@ test('a kept left case survives history changes until explicitly released', asyn
   ui['right-case'].value = 'other';
   await click('compare');
   assert.equal(urls.at(-1), '/api/compare?a=recent&b=other');
-  assert.equal(ui['comparison-download'].href, urls.at(-1) + '&format=markdown');
+  const review = await globalThis.fetch(ui['comparison-download'].href);
+  assert.equal(await review.text(), renderComparisonMarkdown({
+    classification:'identical', left:{run_id:'recent'}, right:{run_id:'other'},
+  }));
   ui['keep-left-case'].checked = false;
   ui['keep-left-case'].listeners.change();
   assert.equal(ui['left-case'].value, '');
