@@ -400,8 +400,12 @@ let inspectedId="";
 const savedIdInput=document.getElementById("saved-case-id");
 const savedLink=document.getElementById("saved-link");
 const savedReport=document.getElementById("saved-report");
-const bookmarkId=new URLSearchParams(globalThis.location?.hash?.slice(1)??"").get("case");
-if(isReviewRunId(bookmarkId)) savedIdInput.value=bookmarkId;
+function bookmarkedCase(){
+  const id=new URLSearchParams(globalThis.location?.hash?.slice(1)??"").get("case");
+  return isReviewRunId(id)?id:"";
+}
+let bookmarkId=bookmarkedCase();
+if(bookmarkId) savedIdInput.value=bookmarkId;
 const savedReplayButton=document.getElementById("replay-saved");
 const savedReviewStatus=document.getElementById("saved-review-status");
 const savedReviewResult=document.getElementById("saved-review-result");
@@ -455,6 +459,14 @@ leftCase.addEventListener('change',clearSaved);
 // An earlier lookup may still be loading when the operator starts typing another ID.
 savedIdInput.addEventListener('input',()=>{
   if(!inspectedId||savedIdInput.value.trim()!==inspectedId) clearSaved();
+});
+// Back and Forward prefill a saved ID without fetching or running the case.
+globalThis.addEventListener?.("hashchange",()=>{
+  const next=bookmarkedCase();
+  if(!next&&!bookmarkId) return;
+  bookmarkId=next;
+  if(!next||next!==inspectedId) clearSaved();
+  savedIdInput.value=next;
 });
 async function inspectSaved(runId){
   clearSaved();
