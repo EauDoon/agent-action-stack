@@ -350,7 +350,7 @@ Usage:
   aas runs [--root output-dir] [--json]
   aas insights [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--require-readable] [--json]
   aas desk help
-  aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--search text] [--json]
+  aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--unreadable-stage any|decide|act|prove] [--search text] [--json]
   aas compare <run-id> <run-id> [--root output-dir] [--json|--markdown]
   aas prune --keep <n> [--root output-dir] [--dry-run] [--json]
   aas doctor [--for demo|replay] [--json]
@@ -403,6 +403,8 @@ Options:
   --limit 1..50            Page size for cases and verify --all (default: 25)
   --outcome settled|compensated|disputed|none
                            Filter a cases page by saved act outcome
+  --unreadable-stage any|decide|act|prove
+                           Show cases with an unreadable saved stage file
   --search text            Filter a cases page by case metadata (1 to 200 characters)
   --keep <n>               prune: keep the n newest runs, plus the latest pointer's run
   --dry-run                prune: report what would be removed without deleting
