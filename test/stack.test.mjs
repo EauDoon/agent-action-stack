@@ -3553,6 +3553,43 @@ test("verify --all pages a store with the cases cursor", async () => {
   assert.deepEqual(JSON.parse(second.stdout).results.map((entry) => entry.run_id), ["2035-03-conflicting", "2035-02-unsupported"]);
 });
 
+test("verify --all combines pages, includes later failures and resumes after the last scanned case", async () => {
+  const { outputRoot, runner } = await verifyStore();
+  const options = { verifyOptions: { depsDir: verifierDeps(), lockPath: LOCK, runner } };
+  const args = ["verify", "--all", "--root", outputRoot, "--limit", "2"];
+  const first = await captureMain([...args, "--json"], options);
+  assert.equal(first.exitCode, 0);
+  const single = await captureMain([...args, "--pages", "1", "--json"], options);
+  assert.equal(single.stdout, first.stdout);
+  const combined = await captureMain([...args, "--pages", "2", "--json"], options);
+  assert.equal(combined.exitCode, 1);
+  const batch = JSON.parse(combined.stdout);
+  assert.equal(batch.ok, false);
+  assert.equal(batch.scanned, 4);
+  assert.equal(batch.next_cursor, "2035-02-unsupported");
+  assert.deepEqual(batch.results.slice(0, 2), JSON.parse(first.stdout).results);
+  assert.deepEqual(batch.results.map(row => row.status), ["verified", "unavailable", "conflicting", "unsupported"]);
+  assert.deepEqual(batch.counts, { verified: 1, unavailable: 1, conflicting: 1, unsupported: 1, unreadable: 0, error: 0 });
+  const tail = await captureMain([...args, "--before", batch.next_cursor, "--pages", "10"], options);
+  assert.equal(tail.exitCode, 1);
+  assert.match(tail.stdout, /2035-01-unreadable unreadable:/);
+  assert.match(tail.stdout, /scanned: 1\nnext_cursor: none\n$/);
+});
+
+test("verify --all can scan beyond the single-page limit and still counts unreadable cases", async () => {
+  const outputRoot = tempRoot();
+  for (let n = 0; n < 52; n += 1) {
+    mkdirSync(join(outputRoot, "runs", `batch-${String(n).padStart(2, "0")}`), { recursive: true });
+  }
+  const options = { outputRoot, depsDir: verifierDeps(), lockPath: LOCK, limit: 17 };
+  const page = verifyCasePage(options, 3);
+  assert.equal(page.scanned, 51);
+  assert.equal(page.counts.unreadable, 51);
+  assert.equal(page.next_cursor, "batch-01");
+  assert.deepEqual(verifyCasePage({ ...options, before: page.next_cursor }, 3).results.map(row => row.run_id), ["batch-00"]);
+  for (const invalid of [0, 1.5, 11]) assert.throws(() => verifyCasePage(options, invalid), /1 to 10 pages/);
+});
+
 test("verify --all usage errors exit 2 before any verification", async () => {
   let calls = 0;
   const runner = () => { calls += 1; throw new Error("must not run"); };
@@ -3562,6 +3599,12 @@ test("verify --all usage errors exit 2 before any verification", async () => {
     ["verify", "--all", "--limit", "0"],
     ["verify", "--all", "--limit", "51"],
     ["verify", "--all", "--limit"],
+    ["verify", "--all", "--pages"],
+    ["verify", "--all", "--pages", "0"],
+    ["verify", "--all", "--pages", "11"],
+    ["verify", "--all", "--pages", "1.5"],
+    ["verify", "--all", "--pages", "2", "--pages", "3"],
+    ["verify", "some-run", "--pages", "2"],
     ["verify", "--all", "--before", "../escape"],
     ["verify", "--all", "--bogus"],
     ["verify", "--before", "2035-01-a"],
