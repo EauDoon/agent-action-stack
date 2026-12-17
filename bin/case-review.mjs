@@ -4,9 +4,10 @@ import { join } from "node:path";
 import { loadComponentLock, readCheckoutCommit } from "../scripts/bootstrap.mjs";
 import { assertRunsDirectory, clipChildStderr, DEFAULT_PATHS, UsageError, exportRunBundle, isValidRunId, replayBundle, reviewOptions, summarizeRun, VERIFIER_ENTRYPOINTS } from "./aas.mjs";
 
-function assertPageOptions(before, limit) {
+function assertPageOptions(before, limit, pages) {
   if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new Error("History limit must be an integer from 1 to 50.");
   if (before !== null && (!isValidRunId(before) || before.length > 255)) throw new Error("Invalid history cursor.");
+  if (!Number.isInteger(pages) || pages < 1 || pages > 10) throw new Error("History requires 1 to 10 pages.");
 }
 
 /**
@@ -30,8 +31,7 @@ function assertUnreadableStage(value) {
 }
 
 export function listCasePage({ outputRoot = DEFAULT_PATHS.outputRoot, before = null, limit = 25, domain = null, outcome = null, unreadableStage = null, search = null } = {}, pages = 1) {
-  assertPageOptions(before, limit);
-  if (!Number.isInteger(pages) || pages < 1 || pages > 10) throw new Error("History requires 1 to 10 pages.");
+  assertPageOptions(before, limit, pages);
   if (domain !== null && !['refund','inventory','unknown'].includes(domain)) throw new Error('Domain filter must be refund, inventory, or unknown.');
   if (outcome !== null && !['settled','compensated','disputed','none'].includes(outcome)) throw new Error('Outcome filter must be settled, compensated, disputed, or none.');
   if (unreadableStage !== null) assertUnreadableStage(unreadableStage);
@@ -91,20 +91,20 @@ function replayStatus(result) {
 }
 
 /**
- * Re-verify one newest-first page of a saved-case store: export each case and
+ * Re-verify a bounded window of a saved-case store: export each case and
  * replay it exactly as `aas verify <run-id>` does. Never runs an action and
  * never writes to the store. Throws once, before any case, when a verifier
  * entrypoint is missing.
  */
-export function verifyCasePage({ outputRoot = DEFAULT_PATHS.outputRoot, before = null, limit = 25, depsDir = DEFAULT_PATHS.deps, lockPath = DEFAULT_PATHS.lock, runner } = {}) {
-  assertPageOptions(before, limit);
+export function verifyCasePage({ outputRoot = DEFAULT_PATHS.outputRoot, before = null, limit = 25, depsDir = DEFAULT_PATHS.deps, lockPath = DEFAULT_PATHS.lock, runner } = {}, pages = 1) {
+  assertPageOptions(before, limit, pages);
   for (const [name, entrypoint] of VERIFIER_ENTRYPOINTS) {
     if (!existsSync(join(depsDir, name, entrypoint))) {
       throw new Error(`Missing verifier deps/${name}/${entrypoint}. Run: npm run bootstrap`);
     }
   }
   const verifier = verifierRevisions({ depsDir, lockPath });
-  const { candidates, next_cursor } = listRunIdPage(outputRoot, before, limit);
+  const { candidates, next_cursor } = listRunIdPage(outputRoot, before, limit * pages);
   const counts = Object.fromEntries(VERIFY_STATUSES.map((status) => [status, 0]));
   const results = [];
   for (const runId of candidates) {
