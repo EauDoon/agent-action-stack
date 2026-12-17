@@ -8,6 +8,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Verify up to ten pages of saved runs with `aas verify --all --pages N`. One report combines counts, failures and the cursor for the next batch.
+
 - Keep the left case selected when paging to a different history group to compare two distant runs.
 
 - Continue through older GUI history in groups of up to 250 summaries, including after a partial page with unavailable entries.

@@ -345,7 +345,7 @@ Usage:
   aas replay <bundle-file|-> [--json]
   aas latest [--root output-dir] [--json]
   aas verify <run-id> [--root output-dir] [--json]
-  aas verify --all [--root output-dir] [--before run-id] [--limit 1..50] [--json]
+  aas verify --all [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--json]
   aas inspect <run-id> [--root output-dir] [--json|--markdown]
   aas runs [--root output-dir] [--json]
   aas insights [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--require-readable] [--json]
@@ -361,7 +361,7 @@ Commands:
   demo    Run decide, act, and prove and persist one run bundle
   export  Print one run bundle as portable JSON (or write it with --out)
   replay  Re-verify an exported bundle offline without rerunning the action
-  verify  Re-verify one saved case, or a page of them with --all, without
+  verify  Re-verify one saved case, or up to ten pages with --all, without
           exporting or rerunning actions
   inspect Read a saved case as Markdown or JSON without verifying receipts
   latest  Print the latest complete saved run identity
@@ -394,8 +394,8 @@ Options:
   --out <path>             Write an export to this file (refuses to replace; see --overwrite)
   --overwrite              Allow --out to replace an existing file
   --require-readable       insights: fail on empty, unreadable or damaged pages
-  --pages 1..10            insights: combine up to this many pages in one report (default: 1)
-  --all                    verify: re-verify a newest-first page of saved cases and
+  --pages 1..10            Combine pages for insights or verify --all (default: 1)
+  --all                    verify: re-verify saved cases newest first and
                            name the verifier revisions (exit 1 on a conflicting,
                            unsupported, unreadable, or failed case; unavailable
                            cases are reported only)
@@ -2670,23 +2670,24 @@ function printDoctor(result) {
   process.stdout.write(`${lines.join("\n")}\n`);
 }
 
-const VERIFY_ALL_USAGE = "Usage: aas verify --all [--root output-dir] [--before run-id] [--limit 1..50] [--json]";
+const VERIFY_ALL_USAGE = "Usage: aas verify --all [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--json]";
 
 /**
- * `aas verify --all`: re-verify one page of saved cases. Exits 1 when any case
+ * `aas verify --all`: re-verify a window of saved cases. Exits 1 when any case
  * is conflicting, unsupported, unreadable, or could not be verified; an
  * unavailable case (simulate-only or refused) is reported but does not fail.
  */
 async function runVerifyAllCommand(args, { asJson, outputRoot, nodeVersion, verifyOptions = {} } = {}) {
   let before = null;
   let limit;
+  let pages = 1;
   const seen = new Set();
   for (let index = 0; index < args.length; index += 1) {
     const token = args[index];
     if (seen.has(token)) throw new UsageError(`Duplicate verify option: ${token}. ${VERIFY_ALL_USAGE}`);
     if (token === "--all" || token === "--json") {
       seen.add(token);
-    } else if (token === "--before" || token === "--limit") {
+    } else if (token === "--before" || token === "--limit" || token === "--pages") {
       seen.add(token);
       const value = args[index + 1];
       if (value === undefined || value.startsWith("-")) throw new UsageError(`Missing value for verify option: ${token}. ${VERIFY_ALL_USAGE}`);
@@ -2694,6 +2695,9 @@ async function runVerifyAllCommand(args, { asJson, outputRoot, nodeVersion, veri
       if (token === "--limit") {
         if (!/^[1-9][0-9]?$/.test(value) || Number(value) > 50) throw new UsageError(`--limit must be an integer from 1 to 50. ${VERIFY_ALL_USAGE}`);
         limit = Number(value);
+      } else if (token === "--pages") {
+        if (!/^(?:[1-9]|10)$/.test(value)) throw new UsageError(`--pages must be an integer from 1 to 10. ${VERIFY_ALL_USAGE}`);
+        pages = Number(value);
       } else {
         if (!isValidRunId(value) || value.length > 255) throw new UsageError(`Invalid --before run id. ${VERIFY_ALL_USAGE}`);
         before = value;
@@ -2704,7 +2708,7 @@ async function runVerifyAllCommand(args, { asJson, outputRoot, nodeVersion, veri
   }
   assertFullStackNodeVersion(nodeVersion === undefined ? {} : { version: nodeVersion });
   const { verifyCasePage, VERIFY_FAILING_STATUSES } = await import("./case-review.mjs");
-  const page = verifyCasePage({ outputRoot, before, ...(limit === undefined ? {} : { limit }), ...verifyOptions });
+  const page = verifyCasePage({ outputRoot, before, ...(limit === undefined ? {} : { limit }), ...verifyOptions }, pages);
   const ok = VERIFY_FAILING_STATUSES.every((status) => page.counts[status] === 0);
   if (asJson) {
     process.stdout.write(`${JSON.stringify({ ok, ...page }, null, 2)}\n`);
@@ -2787,7 +2791,7 @@ export async function main(argv = process.argv.slice(2), options = {}) {
         await runVerifyAllCommand(args, { asJson, outputRoot, nodeVersion: options.nodeVersion, verifyOptions: options.verifyOptions });
         return;
       }
-      if (args.includes("--before") || args.includes("--limit")) throw new UsageError(`--before and --limit page a whole store and need --all. ${VERIFY_ALL_USAGE}`);
+      if (args.includes("--before") || args.includes("--limit") || args.includes("--pages")) throw new UsageError(`--before, --limit and --pages need --all. ${VERIFY_ALL_USAGE}`);
       const ids = args.filter(token => token !== "--json");
       if (ids.length !== 1 || !isValidRunId(ids[0]) || args.filter(token => token === "--json").length > 1) throw new UsageError("Usage: aas verify <run-id> [--root output-dir] [--json]");
       assertFullStackNodeVersion(options.nodeVersion === undefined ? {} : {version:options.nodeVersion});
