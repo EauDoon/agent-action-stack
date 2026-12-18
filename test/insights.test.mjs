@@ -51,6 +51,31 @@ test('cases filters by unreadable stage without moving the page boundary', t => 
   assert.deepEqual(page('any').cases, []);
 });
 
+test('cases scans a bounded window before filtering and resumes after its last candidate', t => {
+  const root = mkdtempSync(join(tmpdir(), 'aas-case-window-'));
+  t.after(() => rmSync(root, {recursive:true, force:true}));
+  for (const id of ['a', 'b', 'c-match', 'd']) writeCase(root, id);
+  mkdirSync(join(root, 'runs', 'e'));
+  const run = (...args) => spawnSync(process.execPath,
+    [cli, 'cases', '--root', root, '--limit', '2', '--search', 'c-match', '--json', ...args], {encoding:'utf8'});
+  const read = (...args) => {
+    const result = run(...args);
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  assert.deepEqual(read(), read('--pages', '1'));
+  const page = read('--pages', '2');
+  assert.deepEqual(read().cases, []);
+  assert.deepEqual(page.cases.map(row => row.run_id), ['c-match']);
+  assert.equal(page.scanned, 4);
+  assert.deepEqual(page.unavailable, ['e']);
+  assert.equal(page.next_cursor, 'b');
+  assert.equal(read('--pages', '2', '--before', page.next_cursor).scanned, 1);
+  for (const invalid of [[], ['0'], ['1.5'], ['11'], ['2', '--pages', '3']]) {
+    assert.equal(run('--pages', ...invalid).status, 2);
+  }
+});
+
 test('CLI readability gate checks every declared stage in both pages', t => {
   const root = mkdtempSync(join(tmpdir(), 'aas-stage-reads-'));
   t.after(() => rmSync(root, {recursive:true, force:true}));
