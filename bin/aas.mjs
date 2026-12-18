@@ -350,7 +350,7 @@ Usage:
   aas runs [--root output-dir] [--json]
   aas insights [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--require-readable] [--json]
   aas desk help
-  aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--unreadable-stage any|decide|act|prove] [--search text] [--json]
+  aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--unreadable-stage any|decide|act|prove] [--search text] [--json]
   aas compare <run-id> <run-id> [--root output-dir] [--json|--markdown]
   aas prune --keep <n> [--root output-dir] [--dry-run] [--json]
   aas doctor [--for demo|replay] [--json]
@@ -394,7 +394,7 @@ Options:
   --out <path>             Write an export to this file (refuses to replace; see --overwrite)
   --overwrite              Allow --out to replace an existing file
   --require-readable       insights: fail on empty, unreadable or damaged pages
-  --pages 1..10            Combine pages for insights or verify --all (default: 1)
+  --pages 1..10            Combine pages for cases, insights or verify --all (default: 1)
   --all                    verify: re-verify saved cases newest first and
                            name the verifier revisions (exit 1 on a conflicting,
                            unsupported, unreadable, or failed case; unavailable
@@ -2305,7 +2305,7 @@ async function runCasesCommand(args, { asJson, outputRoot = DEFAULT_PATHS.output
   let pageOptions;
   try { pageOptions = parseCasePageArgs(args); } catch (error) { throw new UsageError(error.message); }
   if ((pageOptions.limit !== undefined && (pageOptions.limit < 1 || pageOptions.limit > 50)) || (pageOptions.before !== undefined && (!isValidRunId(pageOptions.before) || pageOptions.before.length > 255))) throw new UsageError("Invalid history page options.");
-  const page = listCasePage({ ...pageOptions, outputRoot });
+  const page = listCasePage({ ...pageOptions, outputRoot }, pageOptions.pages);
   const cases = page.cases;
   if (asJson) {
     process.stdout.write(`${JSON.stringify({ ok: true, ...page }, null, 2)}\n`);
