@@ -155,7 +155,7 @@ export function parseCasePageArgs(args) {
     const key = args[i];
     if (key === "--json") continue;
     const field = key === "--unreadable-stage" ? "unreadableStage" : key.slice(2);
-    if (!["--before", "--limit", "--domain", "--outcome", "--unreadable-stage", "--search"].includes(key) || i + 1 >= args.length || Object.hasOwn(result, field)) throw new Error("Usage: aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--unreadable-stage any|decide|act|prove] [--search text] [--json]");
+    if (!["--before", "--limit", "--pages", "--domain", "--outcome", "--unreadable-stage", "--search"].includes(key) || i + 1 >= args.length || Object.hasOwn(result, field)) throw new Error("Usage: aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--unreadable-stage any|decide|act|prove] [--search text] [--json]");
     const value = args[++i];
     if (key === "--unreadable-stage") assertUnreadableStage(value);
     if (key === "--search" && value.startsWith("-")) throw new Error("Missing value for cases option: --search");
@@ -163,7 +163,8 @@ export function parseCasePageArgs(args) {
     if (key === '--outcome' && !['settled','compensated','disputed','none'].includes(value)) throw new Error('Invalid outcome filter.');
     if (key === '--search' && (!value.trim() || value.length > 200)) throw new Error('Search must contain 1 to 200 characters.');
     if (key === "--limit" && !/^[1-9][0-9]?$/.test(value)) throw new Error("Invalid history limit.");
-    result[field] = key === "--limit" ? Number(value) : value;
+    if (key === "--pages" && !/^(?:[1-9]|10)$/.test(value)) throw new Error("History requires 1 to 10 pages.");
+    result[field] = key === "--limit" || key === "--pages" ? Number(value) : value;
   }
   return result;
 }
