@@ -116,6 +116,37 @@ test('CLI readability gate checks every declared stage in both pages', t => {
   assert.ok(compared.errors.some(message => message.includes('act artifact')));
 });
 
+test('domain rates separate mixed exits without hiding unreadable entries or moving the cursor', t => {
+  const root = mkdtempSync(join(tmpdir(), 'aas-domains-'));
+  t.after(() => rmSync(root, {recursive:true, force:true}));
+  for (const [id, domain, exit_code] of [['a','refund',0], ['b',null,null], ['c','inventory',0], ['d','refund',1]]) {
+    writeCase(root, id, {exit_code});
+    const dir = join(root, 'runs', id);
+    const file = join(dir, JSON.parse(readFileSync(join(dir, 'manifest.json'))).report);
+    writeFileSync(file, JSON.stringify({...JSON.parse(readFileSync(file)), domain}));
+  }
+  mkdirSync(join(root, 'runs', 'e'));
+  const run = (...args) => spawnSync(process.execPath, [cli, 'insights', '--root', root, '--limit', '2',
+    '--pages', '2', '--require-readable', ...args], {encoding:'utf8'});
+  const result = run('--by-domain', '--json');
+  assert.equal(result.status, 1);
+  const {measures_by_domain:rates, ...overall} = JSON.parse(result.stdout);
+  assert.deepEqual(overall, JSON.parse(run('--json').stdout));
+  assert.equal(overall.next_cursor, 'b');
+  assert.deepEqual(overall.unreadable, ['e']);
+  assert.equal(overall.measures.nonzero_exit.percent, 50);
+  assert.equal(rates.refund.nonzero_exit.percent, 100);
+  assert.equal(rates.inventory.nonzero_exit.percent, 0);
+  assert.equal(rates.unknown.nonzero_exit.percent, null);
+  for (const [name, total] of Object.entries(overall.measures)) {
+    for (const key of ['numerator', 'denominator']) {
+      assert.equal(Object.values(rates).reduce((sum, stats) => sum + stats[name][key], 0), total[key]);
+    }
+  }
+  assert.match(run('--by-domain').stdout, /refund nonzero_exit: 1\/1/);
+  assert.equal(run('--by-domain', '--by-domain').status, 2);
+});
+
 test('CLI exit measures exclude unknown values from a paginated readable window', t => {
   const root = mkdtempSync(join(tmpdir(), 'aas-exits-'));
   t.after(() => rmSync(root, {recursive:true, force:true}));
