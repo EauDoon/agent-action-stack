@@ -8,6 +8,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Compare refund and inventory rates for policy stops, nonzero exits and compensation with `aas insights --by-domain`.
+
 - Search up to ten pages of case history with `aas cases --pages N`. The cursor advances past all scanned directories even if few rows match.
 
 - Verify up to ten pages of saved runs with `aas verify --all --pages N`. One report combines counts, failures and the cursor for the next batch.
