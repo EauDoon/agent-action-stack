@@ -53,6 +53,21 @@ A saved inspection follows the case you opened, including a direct lookup by ID.
 
 If one case is missing, the comparison also lists any unreadable stages in the other case. Restore all listed files and compare again. The same details appear in `aas compare` text, Markdown and JSON output.
 
+For one reference and several candidates, run
+`aas compare base --against trial-a --against trial-b --require-same exit_code --json`.
+Each of up to 25 distinct targets is compared in order against one snapshot of the reference.
+Missing cases stay in the results and cause exit 1. Inspect `comparisons` for each target's
+`run_id`, classification, differences and errors.
+
+For an ordinary pair, `aas compare base trial-a --require-same outcome --require-same components`
+exits 1 for either named difference. This also works with multiple targets. Other differences
+remain visible. JSON lists changed required fields in `required_differences`. An unavailable
+comparison always fails. Supported fields are `requested_settings`,
+`response_file_digest`, `domain`, `flow`, `stages`, `policy_id`, `action_id`, `outcome`,
+`state`, `fault`, `prove_mode`, `review_verdict`, `review_id`, `evidence_digest`,
+`exit_code` and `components`.
+A metadata match does not verify the underlying evidence.
+
 Run each command from the checkout. Examples use the default output root, `.out`. Append `--root PATH` to choose another store. Each successful command prints one JSON document. Supply the current `rev` from `show` or the previous successful update.
 
 ```sh
