@@ -351,7 +351,8 @@ Usage:
   aas insights [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--by-domain] [--by-revision component] [--require-readable] [--json]
   aas desk help
   aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--day YYYY-MM-DD|undated] [--revision component sha|missing|invalid|conflicting] [--measure name] [--sample counted|eligible|excluded] [--unreadable-stage any|decide|act|prove] [--search text] [--json]
-  aas compare <run-id> <run-id> [--root output-dir] [--json|--markdown]
+  aas compare <run-id> <run-id> [--require-same field] [--root output-dir] [--json|--markdown]
+  aas compare <reference> --against run-id [--against run-id ...] [--require-same field] [--root output-dir] [--json|--markdown]
   aas prune --keep <n> [--root output-dir] [--dry-run] [--json]
   aas doctor [--for demo|replay] [--json]
   aas --version [--json]
@@ -418,6 +419,8 @@ Options:
   --keep <n>               prune: keep the n newest runs, plus the latest pointer's run
   --dry-run                prune: report what would be removed without deleting
   --for demo|replay        doctor: the workflow to check (default: demo)
+  --against run-id         Compare up to 25 distinct saved cases with one reference
+  --require-same field     Fail on a changed comparison field, e.g. exit_code (repeatable)
   --markdown               Print the readable Markdown form (compare, inspect)
   --json                   Print machine-readable JSON
   --version                Print the orchestrator version
@@ -1654,24 +1657,26 @@ const COMPARED_FIELDS = [
  * identical evidence.
  */
 export function compareRuns(leftId, rightId, { outputRoot = DEFAULT_PATHS.outputRoot } = {}) {
-  // summarizeRun reports a bad id as not-comparable. A symlinked store is a
-  // precondition failure, same as list and export, and must not be swallowed.
   assertRunsDirectory(outputRoot);
-  let left = null;
-  let right = null;
-  const errors = [];
-  for (const [label, runId] of [["left", leftId], ["right", rightId]]) {
-    try {
-      const summary = summarizeRun(runId, { outputRoot });
-      if (label === "left") left = summary;
-      else right = summary;
-      for (const artifact of summary.artifacts_unreadable) {
-        errors.push(`${label} (${summary.run_id}): the ${artifact} artifact is unreadable`);
-      }
-    } catch (error) {
-      errors.push(`${label} (${runId}): ${error.message}`);
-    }
+  return compareSummaries(comparisonInput("left", leftId, outputRoot), comparisonInput("right", rightId, outputRoot));
+}
+
+function comparisonInput(label, runId, outputRoot) {
+  try {
+    const summary = summarizeRun(runId, { outputRoot });
+    const errors = summary.artifacts_unreadable.map(
+      (artifact) => `${label} (${summary.run_id}): the ${artifact} artifact is unreadable`,
+    );
+    return { summary, errors };
+  } catch (error) {
+    return { summary: null, errors: [`${label} (${runId}): ${error.message}`] };
   }
+}
+
+function compareSummaries(leftInput, rightInput) {
+  const left = leftInput.summary;
+  const right = rightInput.summary;
+  const errors = [...leftInput.errors, ...rightInput.errors];
   if (errors.length > 0) {
     return { classification: "not-comparable", differences: [], errors, notes: COMPARISON_NOTES, left, right };
   }
@@ -2346,12 +2351,7 @@ async function runCasesCommand(args, { asJson, outputRoot = DEFAULT_PATHS.output
   process.exitCode = 0;
 }
 
-function printComparison(result, asJson) {
-  process.exitCode = result.classification === "not-comparable" ? 1 : 0;
-  if (asJson) {
-    process.stdout.write(`${JSON.stringify({ ok: result.classification !== "not-comparable", ...result }, null, 2)}\n`);
-    return;
-  }
+function printComparison(result) {
   process.stdout.write(`comparison: ${result.classification}\n`);
   for (const error of result.errors) process.stdout.write(`  ${error}\n`);
   if (result.classification !== "not-comparable") {
@@ -2366,23 +2366,72 @@ function printComparison(result, asJson) {
     }
   }
   for (const note of result.notes ?? []) process.stdout.write(`  ${note}\n`);
-  process.exitCode = result.classification === "not-comparable" ? 1 : 0;
 }
 
 async function runCompareCommand(args, { asJson, outputRoot = DEFAULT_PATHS.outputRoot } = {}) {
-  const formats = args.filter(token => token === "--json" || token === "--markdown");
-  if (formats.length > 1) throw new UsageError("Choose one comparison output format");
-  const ids = args.filter((token) => token !== "--json" && token !== "--markdown");
-  if (ids.some((token) => typeof token === "string" && token.startsWith("-"))) {
-    throw new UsageError(`Unsupported compare option: ${args.find((token) => String(token).startsWith("-"))}`);
+  const ids = [];
+  const targets = [];
+  const required = new Set();
+  let format;
+  for (let i = 0; i < args.length; i++) {
+    const token = args[i];
+    if (token === "--json" || token === "--markdown") {
+      if (format) throw new UsageError("Choose one comparison output format");
+      format = token;
+    } else if (token === "--against") {
+      const id = args[++i];
+      if (!isValidRunId(id) || id.startsWith("-") || targets.includes(id) || targets.length >= 25) {
+        throw new UsageError("Use --against with up to 25 distinct run IDs");
+      }
+      targets.push(id);
+    } else if (token === "--require-same") {
+      const field = args[++i];
+      if (required.has(field) || !(COMPARED_FIELDS.includes(field) || field === "components")) {
+        throw new UsageError("Choose distinct fields from " + [...COMPARED_FIELDS, "components"].join(", "));
+      }
+      required.add(field);
+    } else if (token.startsWith("-")) {
+      throw new UsageError(`Unsupported compare option: ${token}`);
+    } else ids.push(token);
   }
-  if (ids.length !== 2) throw new UsageError("Usage: aas compare <run-id> <run-id> [--root output-dir] [--json|--markdown]");
-  const result = compareRuns(ids[0], ids[1], { outputRoot });
-  if (formats[0] === "--markdown") {
-    const { renderComparisonMarkdown } = await import("./case-review.mjs");
-    process.stdout.write(renderComparisonMarkdown(result));
-    process.exitCode = result.classification === "not-comparable" ? 1 : 0;
-  } else printComparison(result, asJson);
+
+  const batch = targets.length > 0;
+  if (ids.length !== (batch ? 1 : 2)) {
+    throw new UsageError("Usage: aas compare <reference> <run-id> or aas compare <reference> --against <run-id> ...");
+  }
+  if (!batch) targets.push(ids[1]);
+  assertRunsDirectory(outputRoot);
+  const reference = comparisonInput("left", ids[0], outputRoot);
+  const comparisons = targets.map((id) => {
+    const result = compareSummaries(reference, comparisonInput("right", id, outputRoot));
+    const changed = result.differences.map(({ field }) => field).filter((field) => required.has(field));
+    return {
+      ok: result.classification !== "not-comparable" && changed.length === 0,
+      ...(batch ? { run_id: id } : {}),
+      ...(required.size ? { required_differences: changed } : {}),
+      ...result,
+    };
+  });
+  const ok = comparisons.every((item) => item.ok);
+  if (asJson) {
+    const report = batch ? { ok, reference: ids[0], comparisons } : comparisons[0];
+    process.stdout.write(JSON.stringify(report, null, 2) + "\n");
+  } else {
+    const markdown = format === "--markdown";
+    const renderer = markdown ? await import("./case-review.mjs") : null;
+    for (const result of comparisons) {
+      if (batch && !markdown) process.stdout.write(`case: ${result.run_id}\n`);
+      if (markdown) process.stdout.write(renderer.renderComparisonMarkdown(result));
+      else printComparison(result);
+      if (required.size) {
+        const status = result.classification === "not-comparable" ? "unavailable"
+          : result.required_differences.join(", ") || "none";
+        process.stdout.write(`Required differences: ${status}\n`);
+      }
+      if (batch) process.stdout.write("\n");
+    }
+  }
+  process.exitCode = ok ? 0 : 1;
 }
 
 function runPruneCommand(args, { asJson, outputRoot = DEFAULT_PATHS.outputRoot } = {}) {
