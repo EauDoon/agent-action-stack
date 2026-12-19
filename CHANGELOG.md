@@ -8,6 +8,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Trace insights rates to the saved cases counted, eligible or excluded with `aas cases --measure` and `--sample`.
+
 - Compare refund and inventory rates for policy stops, nonzero exits and compensation with `aas insights --by-domain`.
 
 - Search up to ten pages of case history with `aas cases --pages N`. The cursor advances past all scanned directories even if few rows match.
