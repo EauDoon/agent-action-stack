@@ -1,8 +1,7 @@
 /** Descriptive statistics over one bounded page. Never invokes a verifier or executes a case. */
-import {CASE_MEASURES, STAGE_STATUSES, domainOf, listCasePage, utcDay} from './case-review.mjs';
+import {COMPONENTS, revisionOf, CASE_MEASURES, STAGE_STATUSES, domainOf, listCasePage, utcDay} from './case-review.mjs';
 import {UsageError, isValidRunId} from './aas.mjs';
 
-const COMPONENTS = ['constitutional-agent-testbench','consequence-rail','mandatebound'];
 const STAGES = ['decide','act','prove'];
 const bucket = (s, labels) => labels.includes(s) ? s : 'unknown';
 const count = (obj, k) => { obj[k] = (obj[k] ?? 0) + 1; };
@@ -66,13 +65,19 @@ export function runInsights(args, outputRoot) {
   const opt={}, seen=new Set();
   let clean=false;
   let pages=1;
+  let component;
   for(let i=0;i<args.length;i++){
     const k=args[i];
     if(seen.has(k))throw new UsageError('Repeated insights option');
     seen.add(k);
     if(k==='--json' || k==='--by-domain') continue;
+    if(k==='--by-revision'){
+      component=args[++i];
+      if(!COMPONENTS.includes(component)) throw new UsageError('Choose a component: '+COMPONENTS.join(', '));
+      continue;
+    }
     if(k==='--require-readable'){clean=true;continue;}
-    if(!['--before','--limit','--pages'].includes(k) || i+1===args.length) throw new UsageError('Usage: aas insights [--before id] [--limit 1..50] [--pages 1..10] [--by-domain] [--require-readable] [--json]');
+    if(!['--before','--limit','--pages'].includes(k) || i+1===args.length) throw new UsageError('Usage: aas insights [--before id] [--limit 1..50] [--pages 1..10] [--by-domain] [--by-revision component] [--require-readable] [--json]');
     const v=args[++i];
     if(k==='--before'){ if(!isValidRunId(v)||v.length>255)throw new UsageError('Invalid cursor'); opt.before=v;}
     if(k==='--limit'){ if(!/^[1-9]\d?$/.test(v)||Number(v)>50)throw new UsageError('Invalid limit'); opt.limit=Number(v);}
@@ -87,6 +92,16 @@ export function runInsights(args, outputRoot) {
     report.measures_by_domain=Object.fromEntries(Object.keys(report.results.domains).map(domain =>
       [domain, measures(page.cases.filter(row => domainOf(row) === domain))]));
   }
+  if(component) {
+    const groups = new Map();
+    for (const row of page.cases) {
+      const revision = revisionOf(row, component);
+      if (!groups.has(revision)) groups.set(revision, []);
+      groups.get(revision).push(row);
+    }
+    report.measures_by_revision = {[component]: Object.fromEntries(
+      [...groups].map(([revision, rows]) => [revision, {cases: rows.length, measures: measures(rows)}]))};
+  }
   if(pages > 1) report.limitations='Rates use the recorded inputs for each measure. Repeated IDs are grouped across the selected window.';
   const passed=!clean || (report.scanned>0 && report.coverage.numerator===report.scanned && !report.readable_cases_with_unreadable_stage);
   if(seen.has('--json')) console.log(JSON.stringify({ok:passed, ...report},null,2));
@@ -96,6 +111,10 @@ export function runInsights(args, outputRoot) {
     for(const [name,value] of Object.entries(report.measures))console.log(name+': '+value.numerator+'/'+value.denominator);
     for(const [domain,stats] of Object.entries(report.measures_by_domain ?? {})) {
       for(const [name,value] of Object.entries(stats)) console.log(domain+' '+name+': '+value.numerator+'/'+value.denominator);
+    }
+    for(const [revision,group] of Object.entries(report.measures_by_revision?.[component] ?? {})) {
+      console.log(component+' '+revision+' ('+group.cases+' cases)');
+      for(const [name,value] of Object.entries(group.measures)) console.log('  '+name+': '+value.numerator+'/'+value.denominator);
     }
     for(const [name,value] of Object.entries(report.results))console.log(name+': '+JSON.stringify(value));
     console.log('UTC days: '+JSON.stringify(report.days_utc)+'; undated: '+report.missing_canonical_timestamp);

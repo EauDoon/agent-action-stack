@@ -42,6 +42,24 @@ function assertDay(day) {
   }
 }
 
+export const COMPONENTS = Object.freeze(['constitutional-agent-testbench', 'consequence-rail', 'mandatebound']);
+const fullCommit = value => typeof value === 'string' && /^[a-fA-F0-9]{40}$/.test(value);
+
+export function revisionOf(row, component) {
+  const entries = row.components.filter(entry => entry.name === component);
+  if (!entries.length) return 'missing';
+  if (entries.some(entry => !fullCommit(entry.commit))) return 'invalid';
+  const commits = new Set(entries.map(entry => entry.commit.toLowerCase()));
+  return commits.size === 1 ? entries[0].commit.toLowerCase() : 'conflicting';
+}
+
+function assertRevision(revision) {
+  if (revision !== null && (!COMPONENTS.includes(revision.component)
+      || (!fullCommit(revision.value) && !['missing', 'invalid', 'conflicting'].includes(revision.value)))) {
+    throw new Error('Use --revision with a component name and a full commit, missing, invalid or conflicting.');
+  }
+}
+
 export const STAGE_STATUSES = Object.freeze(['passed', 'failed', 'error', 'skipped']);
 export const domainOf = row => ['refund', 'inventory'].includes(row.domain) ? row.domain : 'unknown';
 
@@ -67,9 +85,10 @@ function assertMeasureOptions(measure, sample) {
   }
 }
 
-export function listCasePage({ outputRoot = DEFAULT_PATHS.outputRoot, before = null, limit = 25, day = null, domain = null, outcome = null, unreadableStage = null, search = null, measure = null, sample = null } = {}, pages = 1) {
+export function listCasePage({ outputRoot = DEFAULT_PATHS.outputRoot, before = null, limit = 25, day = null, domain = null, outcome = null, unreadableStage = null, search = null, measure = null, sample = null, revision = null } = {}, pages = 1) {
   assertPageOptions(before, limit, pages);
   assertDay(day);
+  assertRevision(revision);
   assertMeasureOptions(measure, sample);
   if (domain !== null && !['refund','inventory','unknown'].includes(domain)) throw new Error('Domain filter must be refund, inventory, or unknown.');
   if (outcome !== null && !['settled','compensated','disputed','none'].includes(outcome)) throw new Error('Outcome filter must be settled, compensated, disputed, or none.');
@@ -80,6 +99,7 @@ export function listCasePage({ outputRoot = DEFAULT_PATHS.outputRoot, before = n
   for (const runId of candidates) {
     try {
       const summary = summarizeRun(runId, { outputRoot });
+      if (revision && revisionOf(summary, revision.component) !== revision.value.toLowerCase()) continue;
       if (day !== null && utcDay(summary.created_at) !== day) continue;
       if (domain !== null && domainOf(summary) !== domain) continue;
       if (outcome !== null && (summary.outcome ?? 'none') !== outcome) continue;
@@ -199,7 +219,13 @@ export function parseCasePageArgs(args) {
     const key = args[i];
     if (key === "--json") continue;
     const field = key === "--unreadable-stage" ? "unreadableStage" : key.slice(2);
-    if (!["--before", "--limit", "--pages", "--day", "--domain", "--outcome", "--measure", "--sample", "--unreadable-stage", "--search"].includes(key) || i + 1 >= args.length || Object.hasOwn(result, field)) throw new Error("Usage: aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--day YYYY-MM-DD|undated] [--measure name] [--sample counted|eligible|excluded] [--unreadable-stage any|decide|act|prove] [--search text] [--json]");
+    if (key === "--revision") {
+      if (result.revision) throw new Error("Repeated --revision option.");
+      result.revision = {component: args[++i], value: args[++i]};
+      assertRevision(result.revision);
+      continue;
+    }
+    if (!["--before", "--limit", "--pages", "--day", "--domain", "--outcome", "--measure", "--sample", "--unreadable-stage", "--search"].includes(key) || i + 1 >= args.length || Object.hasOwn(result, field)) throw new Error("Usage: aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--day YYYY-MM-DD|undated] [--revision component sha|missing|invalid|conflicting] [--measure name] [--sample counted|eligible|excluded] [--unreadable-stage any|decide|act|prove] [--search text] [--json]");
     const value = args[++i];
     if (key === "--unreadable-stage") assertUnreadableStage(value);
     if (key === "--search" && value.startsWith("-")) throw new Error("Missing value for cases option: --search");

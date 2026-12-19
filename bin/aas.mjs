@@ -348,9 +348,9 @@ Usage:
   aas verify --all [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--json]
   aas inspect <run-id> [--root output-dir] [--json|--markdown]
   aas runs [--root output-dir] [--json]
-  aas insights [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--by-domain] [--require-readable] [--json]
+  aas insights [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--by-domain] [--by-revision component] [--require-readable] [--json]
   aas desk help
-  aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--day YYYY-MM-DD|undated] [--measure name] [--sample counted|eligible|excluded] [--unreadable-stage any|decide|act|prove] [--search text] [--json]
+  aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--day YYYY-MM-DD|undated] [--revision component sha|missing|invalid|conflicting] [--measure name] [--sample counted|eligible|excluded] [--unreadable-stage any|decide|act|prove] [--search text] [--json]
   aas compare <run-id> <run-id> [--root output-dir] [--json|--markdown]
   aas prune --keep <n> [--root output-dir] [--dry-run] [--json]
   aas doctor [--for demo|replay] [--json]
@@ -393,6 +393,9 @@ Options:
                            insights, compare, export, and prune (default: .out)
   --out <path>             Write an export to this file (refuses to replace; see --overwrite)
   --overwrite              Allow --out to replace an existing file
+  --by-revision component  insights: group rates by the recorded revision of
+                           constitutional-agent-testbench, consequence-rail or mandatebound
+  --revision component pin cases: full commit, missing, invalid or conflicting
   --by-domain              insights: show rates within each recorded domain
   --require-readable       insights: fail on empty, unreadable or damaged pages
   --pages 1..10            Combine pages for cases, insights or verify --all (default: 1)
