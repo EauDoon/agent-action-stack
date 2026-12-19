@@ -4,6 +4,15 @@ Previously, an operator could inspect and replay a saved synthetic run. The desk
 
 ## Work a case
 
+To compare rates by recorded component commit, use the same history window for both commands.
+
+```sh
+node bin/aas.mjs insights --pages 3 --by-revision mandatebound --json
+node bin/aas.mjs cases --pages 3 --revision mandatebound conflicting
+```
+
+Choose `constitutional-agent-testbench`, `consequence-rail` or `mandatebound`. Under `measures_by_revision`, each readable case contributes to one group for that component. Copy the full commit into the second command or use `missing` for no matching entry, `invalid` for any malformed commit, or `conflicting` for multiple distinct valid commits. Repeated identical commits count once. Hex letters ignore case. Unreadable directories remain in coverage and outside these groups. The comparison describes saved metadata and cannot establish what caused a rate difference.
+
 To investigate a spike in `insights`, match the same root, cursor, page size and page count with `cases --day`.
 
 ```sh
