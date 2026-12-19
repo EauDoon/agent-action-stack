@@ -4,6 +4,16 @@ Previously, an operator could inspect and replay a saved synthetic run. The desk
 
 ## Work a case
 
+To investigate a spike in `insights`, match the same root, cursor, page size and page count with `cases --day`.
+
+```sh
+node bin/aas.mjs insights --limit 25 --pages 4 --json
+node bin/aas.mjs cases --limit 25 --pages 4 --day 2024-02-29 --measure nonzero_exit
+node bin/aas.mjs cases --limit 25 --pages 4 --day undated
+```
+
+A date selects the matching `days_utc` group. Use `undated` to find readable cases counted in `missing_canonical_timestamp`. These include missing times, impossible dates and timestamps outside the exact UTC format `YYYY-MM-DDTHH:mm:ss.sssZ`. Unreadable runs stay in `unavailable`. The cursor advances past the whole scanned window even if no dates match.
+
 To see which saved cases contributed to a rate, use the same root, cursor, page size and page count as the insights report.
 
 ```sh

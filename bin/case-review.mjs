@@ -30,6 +30,18 @@ function assertUnreadableStage(value) {
   if (!["any", "decide", "act", "prove"].includes(value)) throw new Error("Unreadable stage must be any, decide, act, or prove.");
 }
 
+export function utcDay(timestamp) {
+  if (typeof timestamp !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(timestamp)) return 'undated';
+  const date = new Date(timestamp);
+  return Number.isFinite(date.getTime()) && date.toISOString() === timestamp ? timestamp.slice(0, 10) : 'undated';
+}
+
+function assertDay(day) {
+  if (day !== null && day !== 'undated' && (typeof day !== 'string' || utcDay(day + 'T00:00:00.000Z') !== day)) {
+    throw new Error('Use a valid UTC date (YYYY-MM-DD) or undated.');
+  }
+}
+
 export const STAGE_STATUSES = Object.freeze(['passed', 'failed', 'error', 'skipped']);
 export const domainOf = row => ['refund', 'inventory'].includes(row.domain) ? row.domain : 'unknown';
 
@@ -55,8 +67,9 @@ function assertMeasureOptions(measure, sample) {
   }
 }
 
-export function listCasePage({ outputRoot = DEFAULT_PATHS.outputRoot, before = null, limit = 25, domain = null, outcome = null, unreadableStage = null, search = null, measure = null, sample = null } = {}, pages = 1) {
+export function listCasePage({ outputRoot = DEFAULT_PATHS.outputRoot, before = null, limit = 25, day = null, domain = null, outcome = null, unreadableStage = null, search = null, measure = null, sample = null } = {}, pages = 1) {
   assertPageOptions(before, limit, pages);
+  assertDay(day);
   assertMeasureOptions(measure, sample);
   if (domain !== null && !['refund','inventory','unknown'].includes(domain)) throw new Error('Domain filter must be refund, inventory, or unknown.');
   if (outcome !== null && !['settled','compensated','disputed','none'].includes(outcome)) throw new Error('Outcome filter must be settled, compensated, disputed, or none.');
@@ -67,6 +80,7 @@ export function listCasePage({ outputRoot = DEFAULT_PATHS.outputRoot, before = n
   for (const runId of candidates) {
     try {
       const summary = summarizeRun(runId, { outputRoot });
+      if (day !== null && utcDay(summary.created_at) !== day) continue;
       if (domain !== null && domainOf(summary) !== domain) continue;
       if (outcome !== null && (summary.outcome ?? 'none') !== outcome) continue;
       if (measure !== null) {
@@ -185,7 +199,7 @@ export function parseCasePageArgs(args) {
     const key = args[i];
     if (key === "--json") continue;
     const field = key === "--unreadable-stage" ? "unreadableStage" : key.slice(2);
-    if (!["--before", "--limit", "--pages", "--domain", "--outcome", "--measure", "--sample", "--unreadable-stage", "--search"].includes(key) || i + 1 >= args.length || Object.hasOwn(result, field)) throw new Error("Usage: aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--measure name] [--sample counted|eligible|excluded] [--unreadable-stage any|decide|act|prove] [--search text] [--json]");
+    if (!["--before", "--limit", "--pages", "--day", "--domain", "--outcome", "--measure", "--sample", "--unreadable-stage", "--search"].includes(key) || i + 1 >= args.length || Object.hasOwn(result, field)) throw new Error("Usage: aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--day YYYY-MM-DD|undated] [--measure name] [--sample counted|eligible|excluded] [--unreadable-stage any|decide|act|prove] [--search text] [--json]");
     const value = args[++i];
     if (key === "--unreadable-stage") assertUnreadableStage(value);
     if (key === "--search" && value.startsWith("-")) throw new Error("Missing value for cases option: --search");
@@ -196,6 +210,7 @@ export function parseCasePageArgs(args) {
     if (key === "--pages" && !/^(?:[1-9]|10)$/.test(value)) throw new Error("History requires 1 to 10 pages.");
     result[field] = key === "--limit" || key === "--pages" ? Number(value) : value;
   }
+  assertDay(result.day ?? null);
   assertMeasureOptions(result.measure ?? null, result.sample ?? null);
   return result;
 }

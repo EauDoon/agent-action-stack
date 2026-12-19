@@ -21,6 +21,41 @@ function writeCase(root, id, overrides = {}) {
   }
 }
 
+test('cases traces UTC days and undated insights across a bounded history window', t => {
+  const root = mkdtempSync(join(tmpdir(), 'aas-utc-days-'));
+  t.after(() => rmSync(root, {recursive:true, force:true}));
+  const dates = {
+    a:'2024-02-29T12:00:00.000Z', b:null, c:'2024-03-01T00:00:00.000Z',
+    d:'2024-02-29T23:59:59.999Z', e:'2024-02-30T01:00:00.000Z',
+    f:'2024-02-29T00:00:00.000Z', g:'2024-02-29T12:00:00+00:00',
+  };
+  for (const [id, created_at] of Object.entries(dates)) writeCase(root, id, {created_at, exit_code:id === 'd' ? 1 : 0});
+  mkdirSync(join(root, 'runs', 'h'));
+  const run = (command, ...args) => spawnSync(process.execPath,
+    [cli, command, '--root', root, '--limit', '2', '--pages', '3', '--json', ...args], {encoding:'utf8'});
+  const insights = JSON.parse(run('insights').stdout);
+  assert.deepEqual(insights.days_utc, {'2024-02-29':2, '2024-03-01':1});
+  assert.equal(insights.missing_canonical_timestamp, 2);
+  const ids = (...args) => {
+    const result = run('cases', '--day', ...args);
+    assert.equal(result.status, 0, result.stderr);
+    const page = JSON.parse(result.stdout);
+    assert.equal(page.next_cursor, insights.next_cursor);
+    assert.equal(page.scanned, 6);
+    assert.deepEqual(page.unavailable, ['h']);
+    return page.cases.map(row => row.run_id);
+  };
+  assert.deepEqual(ids('2024-02-29'), ['f', 'd']);
+  assert.deepEqual(ids('2024-02-29', '--measure', 'nonzero_exit'), ['d']);
+  assert.deepEqual(ids('2024-03-01'), ['c']);
+  assert.deepEqual(ids('undated'), ['g', 'e']);
+  const older = run('cases', '--day', 'undated', '--before', insights.next_cursor);
+  assert.deepEqual(JSON.parse(older.stdout).cases.map(row => row.run_id), ['b']);
+  for (const args of [[], ['2023-02-29'], ['2024-04-31'], ['2024-1-2'], ['undated', '--day', 'undated']]) {
+    assert.equal(run('cases', '--day', ...args).status, 2);
+  }
+});
+
 test('cases filters by unreadable stage without moving the page boundary', t => {
   const root = mkdtempSync(join(tmpdir(), 'aas-stage-filter-'));
   t.after(() => rmSync(root, {recursive:true, force:true}));
