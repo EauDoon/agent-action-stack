@@ -21,6 +21,40 @@ function writeCase(root, id, overrides = {}) {
   }
 }
 
+test('compare revision rates and recover their case lists from the same window', t => {
+  const root = mkdtempSync(join(tmpdir(), 'aas-pins-'));
+  t.after(() => rmSync(root, {recursive:true, force:true}));
+  const a = 'a'.repeat(40), b = 'b'.repeat(40), component = 'mandatebound';
+  for (const [id, code, pins] of [['a',1,[b]], ['b',0,[a,b]], ['c',null,['bad']], ['d',1,[]],
+                                  ['e',0,[a,a.toUpperCase()]], ['f',1,[b]], ['g',1,[a.toUpperCase()]]]) {
+    writeCase(root, id, {exit_code:code});
+    const file = join(root, 'runs', id, 'report.json');
+    const report = JSON.parse(readFileSync(file));
+    report.component_provenance = pins.map(commit => ({name:component, commit}));
+    writeFileSync(file, JSON.stringify(report));
+  }
+  mkdirSync(join(root,'runs','h'));
+  const run = (cmd,...args) => spawnSync(process.execPath,
+    [cli,cmd,'--root',root,'--limit','1','--pages','7','--json',...args], {encoding:'utf8'});
+  const result = run('insights','--by-revision',component,'--require-readable');
+  assert.equal(result.status,1);
+  const {measures_by_revision, ...rest} = JSON.parse(result.stdout);
+  assert.deepEqual(rest,JSON.parse(run('insights','--require-readable').stdout));
+  const groups = measures_by_revision[component];
+  assert.deepEqual(groups[a].measures.nonzero_exit,{numerator:1,denominator:2,percent:50});
+  assert.equal(groups[b].cases,1);
+  assert.equal(groups.invalid.measures.nonzero_exit.percent,null);
+  for (const [pin,ids] of [[a.toUpperCase(),['g','e']], [b,['f']], ['invalid',['c']], ['missing',['d']], ['conflicting',['b']]]) {
+    const page = JSON.parse(run('cases','--revision',component,pin).stdout);
+    assert.deepEqual(page.cases.map(row=>row.run_id),ids);
+    assert.deepEqual([page.scanned,page.next_cursor,page.unavailable],[7,'b',['h']]);
+  }
+  for (const args of [[],[component],['other',a],[component,a.slice(0,8)],[component,a,'--revision',component,b]]) {
+    assert.equal(run('cases','--revision',...args).status,2);
+  }
+  assert.equal(run('insights','--by-revision','other').status,2);
+});
+
 test('cases traces UTC days and undated insights across a bounded history window', t => {
   const root = mkdtempSync(join(tmpdir(), 'aas-utc-days-'));
   t.after(() => rmSync(root, {recursive:true, force:true}));
