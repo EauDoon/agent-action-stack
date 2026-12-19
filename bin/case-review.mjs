@@ -85,7 +85,7 @@ function assertMeasureOptions(measure, sample) {
   }
 }
 
-export function listCasePage({ outputRoot = DEFAULT_PATHS.outputRoot, before = null, limit = 25, day = null, domain = null, outcome = null, unreadableStage = null, search = null, measure = null, sample = null, revision = null } = {}, pages = 1) {
+export function listCasePage({ outputRoot = DEFAULT_PATHS.outputRoot, before = null, limit = 25, day = null, domain = null, outcome = null, unreadableStage = null, search = null, measure = null, sample = null, sameActionAs = null, revision = null } = {}, pages = 1) {
   assertPageOptions(before, limit, pages);
   assertDay(day);
   assertRevision(revision);
@@ -95,10 +95,19 @@ export function listCasePage({ outputRoot = DEFAULT_PATHS.outputRoot, before = n
   if (unreadableStage !== null) assertUnreadableStage(unreadableStage);
   if (search !== null && (typeof search !== 'string' || !search.trim() || search.length > 200)) throw new Error('Search must contain 1 to 200 characters.');
   const { candidates, next_cursor } = listRunIdPage(outputRoot, before, limit * pages);
+  let reference;
+  if (sameActionAs !== null) {
+    if (!isValidRunId(sameActionAs) || sameActionAs.length > 255) throw new Error('Invalid reference run ID.');
+    reference = summarizeRun(sameActionAs, { outputRoot });
+    if (typeof reference.action_id !== 'string' || !reference.action_id.trim()) {
+      throw new Error('The reference has no recorded action ID.');
+    }
+  }
   const cases = [], unavailable = [];
   for (const runId of candidates) {
     try {
-      const summary = summarizeRun(runId, { outputRoot });
+      const summary = reference?.run_id === runId ? reference : summarizeRun(runId, { outputRoot });
+      if (reference && summary.action_id !== reference.action_id) continue;
       if (revision && revisionOf(summary, revision.component) !== revision.value.toLowerCase()) continue;
       if (day !== null && utcDay(summary.created_at) !== day) continue;
       if (domain !== null && domainOf(summary) !== domain) continue;
@@ -219,13 +228,19 @@ export function parseCasePageArgs(args) {
     const key = args[i];
     if (key === "--json") continue;
     const field = key === "--unreadable-stage" ? "unreadableStage" : key.slice(2);
+    if (key === "--same-action-as") {
+      const id = args[++i];
+      if (!isValidRunId(id) || id.length > 255 || result.sameActionAs) throw new Error('Choose one valid reference run ID.');
+      result.sameActionAs = id;
+      continue;
+    }
     if (key === "--revision") {
       if (result.revision) throw new Error("Repeated --revision option.");
       result.revision = {component: args[++i], value: args[++i]};
       assertRevision(result.revision);
       continue;
     }
-    if (!["--before", "--limit", "--pages", "--day", "--domain", "--outcome", "--measure", "--sample", "--unreadable-stage", "--search"].includes(key) || i + 1 >= args.length || Object.hasOwn(result, field)) throw new Error("Usage: aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--day YYYY-MM-DD|undated] [--revision component sha|missing|invalid|conflicting] [--measure name] [--sample counted|eligible|excluded] [--unreadable-stage any|decide|act|prove] [--search text] [--json]");
+    if (!["--before", "--limit", "--pages", "--day", "--domain", "--outcome", "--measure", "--sample", "--unreadable-stage", "--search"].includes(key) || i + 1 >= args.length || Object.hasOwn(result, field)) throw new Error("Usage: aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--day YYYY-MM-DD|undated] [--revision component sha|missing|invalid|conflicting] [--measure name] [--sample counted|eligible|excluded] [--unreadable-stage any|decide|act|prove] [--same-action-as run-id] [--search text] [--json]");
     const value = args[++i];
     if (key === "--unreadable-stage") assertUnreadableStage(value);
     if (key === "--search" && value.startsWith("-")) throw new Error("Missing value for cases option: --search");
