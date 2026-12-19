@@ -8,6 +8,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Find the cases behind each UTC day or the undated count in insights with `aas cases --day YYYY-MM-DD` or `--day undated`.
+
 - Trace insights rates to the saved cases counted, eligible or excluded with `aas cases --measure` and `--sample`.
 
 - Compare refund and inventory rates for policy stops, nonzero exits and compensation with `aas insights --by-domain`.
