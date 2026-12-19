@@ -30,8 +30,34 @@ function assertUnreadableStage(value) {
   if (!["any", "decide", "act", "prove"].includes(value)) throw new Error("Unreadable stage must be any, decide, act, or prove.");
 }
 
-export function listCasePage({ outputRoot = DEFAULT_PATHS.outputRoot, before = null, limit = 25, domain = null, outcome = null, unreadableStage = null, search = null } = {}, pages = 1) {
+export const STAGE_STATUSES = Object.freeze(['passed', 'failed', 'error', 'skipped']);
+export const domainOf = row => ['refund', 'inventory'].includes(row.domain) ? row.domain : 'unknown';
+
+// true counts toward the numerator, false only toward the denominator, null toward neither.
+export const CASE_MEASURES = Object.freeze({
+  policy_stop({exit_code, stages}) {
+    if (!Number.isSafeInteger(exit_code) || !STAGE_STATUSES.includes(stages.decide)
+        || !STAGE_STATUSES.includes(stages.act)) return null;
+    return exit_code === 0 && stages.decide === 'failed' && stages.act === 'skipped';
+  },
+  nonzero_exit({exit_code}) {
+    return Number.isSafeInteger(exit_code) ? exit_code !== 0 : null;
+  },
+  compensation_among_recorded_outcomes({outcome}) {
+    return ['settled', 'compensated', 'disputed'].includes(outcome) ? outcome === 'compensated' : null;
+  },
+});
+
+function assertMeasureOptions(measure, sample) {
+  if (measure !== null && !Object.hasOwn(CASE_MEASURES, measure)) throw new Error('Unknown insights measure.');
+  if (sample !== null && (measure === null || !['counted', 'eligible', 'excluded'].includes(sample))) {
+    throw new Error('Use --sample counted, eligible or excluded with --measure.');
+  }
+}
+
+export function listCasePage({ outputRoot = DEFAULT_PATHS.outputRoot, before = null, limit = 25, domain = null, outcome = null, unreadableStage = null, search = null, measure = null, sample = null } = {}, pages = 1) {
   assertPageOptions(before, limit, pages);
+  assertMeasureOptions(measure, sample);
   if (domain !== null && !['refund','inventory','unknown'].includes(domain)) throw new Error('Domain filter must be refund, inventory, or unknown.');
   if (outcome !== null && !['settled','compensated','disputed','none'].includes(outcome)) throw new Error('Outcome filter must be settled, compensated, disputed, or none.');
   if (unreadableStage !== null) assertUnreadableStage(unreadableStage);
@@ -41,8 +67,12 @@ export function listCasePage({ outputRoot = DEFAULT_PATHS.outputRoot, before = n
   for (const runId of candidates) {
     try {
       const summary = summarizeRun(runId, { outputRoot });
-      if (domain !== null && (summary.domain ?? 'unknown') !== domain) continue;
+      if (domain !== null && domainOf(summary) !== domain) continue;
       if (outcome !== null && (summary.outcome ?? 'none') !== outcome) continue;
+      if (measure !== null) {
+        const value = CASE_MEASURES[measure](summary);
+        if (sample === 'eligible' ? value === null : sample === 'excluded' ? value !== null : value !== true) continue;
+      }
       if (unreadableStage !== null) {
         const stages = summary.artifacts_unreadable;
         if (unreadableStage === "any" ? stages.length === 0 : !stages.includes(unreadableStage)) continue;
@@ -155,7 +185,7 @@ export function parseCasePageArgs(args) {
     const key = args[i];
     if (key === "--json") continue;
     const field = key === "--unreadable-stage" ? "unreadableStage" : key.slice(2);
-    if (!["--before", "--limit", "--pages", "--domain", "--outcome", "--unreadable-stage", "--search"].includes(key) || i + 1 >= args.length || Object.hasOwn(result, field)) throw new Error("Usage: aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--unreadable-stage any|decide|act|prove] [--search text] [--json]");
+    if (!["--before", "--limit", "--pages", "--domain", "--outcome", "--measure", "--sample", "--unreadable-stage", "--search"].includes(key) || i + 1 >= args.length || Object.hasOwn(result, field)) throw new Error("Usage: aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--measure name] [--sample counted|eligible|excluded] [--unreadable-stage any|decide|act|prove] [--search text] [--json]");
     const value = args[++i];
     if (key === "--unreadable-stage") assertUnreadableStage(value);
     if (key === "--search" && value.startsWith("-")) throw new Error("Missing value for cases option: --search");
@@ -166,6 +196,7 @@ export function parseCasePageArgs(args) {
     if (key === "--pages" && !/^(?:[1-9]|10)$/.test(value)) throw new Error("History requires 1 to 10 pages.");
     result[field] = key === "--limit" || key === "--pages" ? Number(value) : value;
   }
+  assertMeasureOptions(result.measure ?? null, result.sample ?? null);
   return result;
 }
 
