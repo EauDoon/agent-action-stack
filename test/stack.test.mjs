@@ -2076,6 +2076,37 @@ function writeCase(outputRoot, runId, { schema = "agent-action-stack.run/v1", st
   return dir;
 }
 
+test("compare keeps reviewing against the reference after a missing case", async () => {
+  const root = tempRoot();
+  for (const id of ["first", "second", "last"]) writeCase(root, id);
+  const args = ["compare", "first", "--root", root, "--against", "second", "--against", "missing", "--against", "last"];
+  const result = await captureMain([...args, "--json"]);
+  assert.equal(result.exitCode, 1);
+  const { comparisons } = JSON.parse(result.stdout);
+  assert.deepEqual(comparisons.map(row => row.run_id), ["second", "missing", "last"]);
+  assert.deepEqual(comparisons.map(row => row.ok), [true, false, true]);
+  assert.deepEqual(comparisons[2].differences, compareRuns("first", "last", { outputRoot: root }).differences);
+  assert.equal((await captureMain([...args, "--against", "last"])).exitCode, 2);
+  assert.equal((await captureMain([...args, "--against"])).exitCode, 2);
+  assert.equal((await captureMain([...args, "extra"])).exitCode, 2);
+});
+
+test("comparison gates only specified differences and still fails unreadable cases", async () => {
+  const root = tempRoot();
+  writeCase(root, "one");
+  writeCase(root, "two");
+  const args = ["compare", "one", "two", "--root", root, "--require-same", "exit_code"];
+  assert.equal((await captureMain(args)).exitCode, 0);
+  const strict = await captureMain([...args, "--require-same", "action_id", "--json"]);
+  assert.equal(strict.exitCode, 1);
+  assert.deepEqual(JSON.parse(strict.stdout).required_differences, ["action_id"]);
+  assert.equal((await captureMain([...args, "--require-same", "exit_code"])).exitCode, 2);
+  assert.equal((await captureMain([...args, "--require-same", "other"])).exitCode, 2);
+  const missing = await captureMain(["compare", "one", "missing", "--root", root, "--require-same", "exit_code", "--markdown"]);
+  assert.equal(missing.exitCode, 1);
+  assert.match(missing.stdout, /Required differences: unavailable/);
+});
+
 test("compare classifies identical, different, and not-comparable pairs", () => {
   const outputRoot = tempRoot();
   writeCase(outputRoot, "case-a");

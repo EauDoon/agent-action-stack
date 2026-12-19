@@ -8,6 +8,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Compare several saved cases against one reference with repeated `--against` options and fail on named metadata differences with `--require-same`.
+
 - Compare rates by saved component commit with `insights --by-revision` and recover matching cases or incomplete revision records with `cases --revision`.
 
 - Find the cases behind each UTC day or the undated count in insights with `aas cases --day YYYY-MM-DD` or `--day undated`.
