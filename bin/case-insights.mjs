@@ -1,29 +1,19 @@
 /** Descriptive statistics over one bounded page. Never invokes a verifier or executes a case. */
-import {listCasePage} from './case-review.mjs';
+import {CASE_MEASURES, STAGE_STATUSES, domainOf, listCasePage} from './case-review.mjs';
 import {UsageError, isValidRunId} from './aas.mjs';
 
 const COMPONENTS = ['constitutional-agent-testbench','consequence-rail','mandatebound'];
 const STAGES = ['decide','act','prove'];
-const STAGE_STATUSES = ['passed','failed','error','skipped'];
 const bucket = (s, labels) => labels.includes(s) ? s : 'unknown';
 const count = (obj, k) => { obj[k] = (obj[k] ?? 0) + 1; };
 const rate = (numerator, denominator) => ({numerator, denominator,
   percent: denominator ? Math.round(numerator * 10000 / denominator) / 100 : null});
 
-const domainOf = row => bucket(row.domain, ['refund','inventory']);
-
 function measures(rows) {
-  const exits = rows.filter(row => Number.isSafeInteger(row.exit_code));
-  const decisions = exits.filter(({stages}) =>
-    STAGE_STATUSES.includes(stages.decide) && STAGE_STATUSES.includes(stages.act));
-  const stops = decisions.filter(({exit_code, stages}) =>
-    exit_code === 0 && stages.decide === 'failed' && stages.act === 'skipped');
-  const active = rows.filter(row => ['settled','compensated','disputed'].includes(row.outcome));
-  return {
-    policy_stop:rate(stops.length, decisions.length),
-    nonzero_exit:rate(exits.filter(row => row.exit_code !== 0).length, exits.length),
-    compensation_among_recorded_outcomes:rate(active.filter(row => row.outcome === 'compensated').length, active.length)
-  };
+  return Object.fromEntries(Object.entries(CASE_MEASURES).map(([name, classify]) => {
+    const values = rows.map(classify);
+    return [name, rate(values.filter(value => value === true).length, values.filter(value => value !== null).length)];
+  }));
 }
 
 export function analyzePage(page) {

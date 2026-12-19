@@ -4,6 +4,16 @@ Previously, an operator could inspect and replay a saved synthetic run. The desk
 
 ## Work a case
 
+To see which saved cases contributed to a rate, use the same root, cursor, page size and page count as the insights report.
+
+```sh
+node bin/aas.mjs insights --limit 25 --pages 4 --by-domain --json
+node bin/aas.mjs cases --limit 25 --pages 4 --domain inventory --measure nonzero_exit
+node bin/aas.mjs cases --limit 25 --pages 4 --domain inventory --measure nonzero_exit --sample excluded
+```
+
+The default sample, `counted`, lists the numerator. Use `eligible` for the whole denominator or `excluded` for readable cases missing the required data. Unreadable runs stay in `unavailable`. The other measure names are `policy_stop` and `compensation_among_recorded_outcomes`. The counts match a window only while its saved history stays unchanged.
+
 Run `aas insights --pages 4 --by-domain --json` to compare policy stops, nonzero exits and compensation within each domain. Read `measures_by_domain` alongside the overall measures. A missing domain on a readable case goes under `unknown`. Unreadable cases stay in overall coverage and cannot be attributed to a domain. The readability gate and cursor cover the entire window.
 
 To look for repeated action IDs across recent saved cases, run `node bin/aas.mjs insights --limit 25 --pages 4 --json`. The report counts up to 100 candidate directories from one listing and includes unreadable entries in coverage. Reuse its `next_cursor` with `--before` to continue with older cases. Repeats and rates cover only the selected window. With `--require-readable`, every stage file named in a run manifest must contain readable JSON. The review line names each affected stage. To locate the files again, use `node bin/aas.mjs cases --search RUN_ID` on the same page. The terminal appends `unreadable_stages=decide,act` when those two files need recovery. The suffix disappears after repair. In JSON, read `attention[].unreadable_stages` on entries flagged `unreadable-stage-artifact`, including cases from older pages. The nonzero-exit denominator counts runs with a recorded integer exit code. The policy-stop denominator also requires known decide and act statuses. A rate with no eligible runs has a null percentage. Runs with a missing or invalid exit code appear in the attention list.

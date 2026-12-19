@@ -147,6 +147,55 @@ test('domain rates separate mixed exits without hiding unreadable entries or mov
   assert.equal(run('--by-domain', '--by-domain').status, 2);
 });
 
+test('cases traces insights numerators, denominators and exclusions over the same window', t => {
+  const root = mkdtempSync(join(tmpdir(), 'aas-measure-'));
+  t.after(() => rmSync(root, {recursive:true, force:true}));
+  for (const [id, code] of [['a', 2], ['b', 1], ['c', 'unknown'], ['d', 0]]) {
+    writeCase(root, id, {exit_code:code});
+  }
+  mkdirSync(join(root, 'runs', 'e'));
+  const edit = (id, file, mutate) => {
+    const path = join(root, 'runs', id, file);
+    const data = JSON.parse(readFileSync(path));
+    mutate(data);
+    writeFileSync(path, JSON.stringify(data));
+  };
+  edit('d', 'manifest.json', m => {
+    m.stages.decide.status = 'failed';
+    m.stages.act.status = 'skipped';
+    edit('d', m.report, r => { r.stages.act.outcome = null; });
+  });
+  edit('b', 'manifest.json', m => edit('b', m.report, r => {
+    r.stages.act.outcome = 'compensated';
+    r.domain = 'inventory';
+  }));
+  const run = (command, ...args) => spawnSync(process.execPath, [cli, command, '--root', root,
+    '--limit', '2', '--pages', '2', '--json', ...args], {encoding:'utf8'});
+  const totals = JSON.parse(run('insights').stdout).measures;
+  const ids = (name, ...args) => {
+    const result = run('cases', '--measure', name, ...args);
+    assert.equal(result.status, 0, result.stderr);
+    const page = JSON.parse(result.stdout);
+    assert.deepEqual([page.scanned, page.next_cursor, page.unavailable], [4, 'b', ['e']]);
+    return page.cases.map(row => row.run_id);
+  };
+  for (const [name, counted, eligible, excluded] of [
+    ['nonzero_exit', ['b'], ['d','b'], ['c']],
+    ['policy_stop', ['d'], ['d','b'], ['c']],
+    ['compensation_among_recorded_outcomes', ['b'], ['c','b'], ['d']],
+  ]) {
+    assert.deepEqual(ids(name), counted);
+    assert.deepEqual(ids(name, '--sample', 'eligible'), eligible);
+    assert.deepEqual(ids(name, '--sample', 'excluded'), excluded);
+    assert.deepEqual([totals[name].numerator, totals[name].denominator], [counted.length, eligible.length]);
+  }
+  assert.deepEqual(ids('nonzero_exit', '--sample', 'counted', '--domain', 'inventory'), ['b']);
+  assert.deepEqual(ids('nonzero_exit', '--domain', 'refund'), []);
+  for (const args of [['--sample', 'counted'], ['--measure', 'missing'], ['--measure', 'policy_stop', '--sample', 'no']]) {
+    assert.equal(run('cases', ...args).status, 2);
+  }
+});
+
 test('CLI exit measures exclude unknown values from a paginated readable window', t => {
   const root = mkdtempSync(join(tmpdir(), 'aas-exits-'));
   t.after(() => rmSync(root, {recursive:true, force:true}));
