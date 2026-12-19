@@ -8,6 +8,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Find a saved case's exact action history and review differing or incomplete outcomes across repeated action IDs.
+
 - Compare several saved cases against one reference with repeated `--against` options and fail on named metadata differences with `--require-same`.
 
 - Compare rates by saved component commit with `insights --by-revision` and recover matching cases or incomplete revision records with `cases --revision`.
