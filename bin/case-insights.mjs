@@ -1,5 +1,5 @@
 /** Descriptive statistics over one bounded page. Never invokes a verifier or executes a case. */
-import {CASE_MEASURES, STAGE_STATUSES, domainOf, listCasePage} from './case-review.mjs';
+import {CASE_MEASURES, STAGE_STATUSES, domainOf, listCasePage, utcDay} from './case-review.mjs';
 import {UsageError, isValidRunId} from './aas.mjs';
 
 const COMPONENTS = ['constitutional-agent-testbench','consequence-rail','mandatebound'];
@@ -37,9 +37,9 @@ export function analyzePage(page) {
       if(row.artifacts_unreadable.length) item.unreadable_stages = [...row.artifacts_unreadable];
       triage.push(item);
     }
-    if(typeof row.created_at==='string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(row.created_at) &&
-       Number.isFinite(Date.parse(row.created_at)) && new Date(row.created_at).toISOString()===row.created_at){
-      count(days,row.created_at.slice(0,10)); dated++;
+    const day = utcDay(row.created_at);
+    if(day !== 'undated'){
+      count(days,day); dated++;
     }
     if(typeof row.action_id==='string' && row.action_id) {
       if(!actions.has(row.action_id))actions.set(row.action_id,[]);
