@@ -53,6 +53,19 @@ A saved inspection follows the case you opened, including a direct lookup by ID.
 
 If one case is missing, the comparison also lists any unreadable stages in the other case. Restore all listed files and compare again. The same details appear in `aas compare` text, Markdown and JSON output.
 
+Use `aas insights --action-outcomes --limit 25 --pages 3` to group repeated
+action IDs across the selected window. Two or more known outcomes mark a group
+divergent. Missing or unfamiliar outcomes are listed separately. With no
+known divergence, any unknown makes a group incomplete. Only fully observed
+agreement is marked consistent. These labels describe recorded metadata.
+
+Take the group's reference run ID into `aas cases --same-action-as RUN --pages 3`.
+This uses exact, case-sensitive action identity and accepts the usual outcome
+and date filters. Keep the same window to inspect the group or use
+`--before` to continue. The reference can live outside the window. A missing
+reference or missing action ID stops the command. Repeated IDs alone cannot
+establish that records represent the same transaction.
+
 For one reference and several candidates, run
 `aas compare base --against trial-a --against trial-b --require-same exit_code --json`.
 Each of up to 25 distinct targets is compared in order against one snapshot of the reference.

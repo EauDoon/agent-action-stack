@@ -21,6 +21,33 @@ function writeCase(root, id, overrides = {}) {
   }
 }
 
+test('exact action history and cross-page review distinguish divergent, missing and consistent outcomes', t => {
+  const root = mkdtempSync(join(tmpdir(), 'aas-outcomes-'));
+  t.after(() => rmSync(root, {recursive:true, force:true}));
+  for (const [id,action,outcome] of [['a','x','settled'],['b','X','compensated'],['c','x1','settled'],
+    ['d','x','disputed'],['e','X','compensated'],['f','x1',null],['g',null,null]]) {
+    writeCase(root, id);
+    const file = join(root, 'runs', id, 'report.json');
+    const report = JSON.parse(readFileSync(file));
+    report.stages.act.action_id = action;
+    report.stages.act.outcome = outcome;
+    writeFileSync(file, JSON.stringify(report));
+  }
+  const run = (cmd,...args) => spawnSync(process.execPath,
+    [cli,cmd,'--root',root,'--limit','2','--pages','4','--json',...args], {encoding:'utf8'});
+  const insights = JSON.parse(run('insights','--action-outcomes').stdout);
+  assert.deepEqual(insights.action_outcomes.map(g => [g.reference,g.status]),
+    [['f','incomplete'],['e','consistent'],['d','divergent']]);
+  assert.deepEqual(insights.action_outcomes[0].unknown,['f']);
+  assert.deepEqual(insights.action_outcomes[2].outcomes,{disputed:['d'], settled:['a']});
+  const page = JSON.parse(run('cases','--same-action-as','d','--before','d').stdout);
+  assert.deepEqual(page.cases.map(row=>row.run_id),['a']);
+  assert.equal(page.scanned,3);
+  assert.equal(run('cases','--same-action-as','g').status,1);
+  assert.equal(run('cases','--same-action-as','unknown').status,1);
+  assert.equal(run('cases','--same-action-as','a','--same-action-as','b').status,2);
+});
+
 test('compare revision rates and recover their case lists from the same window', t => {
   const root = mkdtempSync(join(tmpdir(), 'aas-pins-'));
   t.after(() => rmSync(root, {recursive:true, force:true}));

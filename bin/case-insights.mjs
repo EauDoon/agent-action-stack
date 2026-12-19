@@ -61,6 +61,21 @@ export function analyzePage(page) {
     limitations:'One page of recorded metadata, not unique transactions, risk forecasts, authorization or independent receipt verification.'};
 }
 
+function actionOutcomes(page, groups) {
+  const byRun = new Map(page.cases.map(row => [row.run_id, row.outcome]));
+  return groups.map(ids => {
+    const outcomes = {}, unknown = [];
+    for (const id of ids) {
+      const outcome = byRun.get(id);
+      if (['settled', 'compensated', 'disputed'].includes(outcome)) {
+        (outcomes[outcome] ??= []).push(id);
+      } else unknown.push(id);
+    }
+    const status = Object.keys(outcomes).length > 1 ? 'divergent' : unknown.length ? 'incomplete' : 'consistent';
+    return {reference: ids[0], status, outcomes, unknown};
+  });
+}
+
 export function runInsights(args, outputRoot) {
   const opt={}, seen=new Set();
   let clean=false;
@@ -70,14 +85,14 @@ export function runInsights(args, outputRoot) {
     const k=args[i];
     if(seen.has(k))throw new UsageError('Repeated insights option');
     seen.add(k);
-    if(k==='--json' || k==='--by-domain') continue;
+    if(k==='--json' || k==='--by-domain' || k==='--action-outcomes') continue;
     if(k==='--by-revision'){
       component=args[++i];
       if(!COMPONENTS.includes(component)) throw new UsageError('Choose a component: '+COMPONENTS.join(', '));
       continue;
     }
     if(k==='--require-readable'){clean=true;continue;}
-    if(!['--before','--limit','--pages'].includes(k) || i+1===args.length) throw new UsageError('Usage: aas insights [--before id] [--limit 1..50] [--pages 1..10] [--by-domain] [--by-revision component] [--require-readable] [--json]');
+    if(!['--before','--limit','--pages'].includes(k) || i+1===args.length) throw new UsageError('Usage: aas insights [--before id] [--limit 1..50] [--pages 1..10] [--action-outcomes] [--by-domain] [--by-revision component] [--require-readable] [--json]');
     const v=args[++i];
     if(k==='--before'){ if(!isValidRunId(v)||v.length>255)throw new UsageError('Invalid cursor'); opt.before=v;}
     if(k==='--limit'){ if(!/^[1-9]\d?$/.test(v)||Number(v)>50)throw new UsageError('Invalid limit'); opt.limit=Number(v);}
@@ -88,6 +103,9 @@ export function runInsights(args, outputRoot) {
   }
   const page=listCasePage({outputRoot,...opt}, pages);
   const report=analyzePage(page);
+  if (seen.has('--action-outcomes')) {
+    report.action_outcomes = actionOutcomes(page, report.repeated_action_id_groups);
+  }
   if(seen.has('--by-domain')) {
     report.measures_by_domain=Object.fromEntries(Object.keys(report.results.domains).map(domain =>
       [domain, measures(page.cases.filter(row => domainOf(row) === domain))]));
@@ -120,6 +138,9 @@ export function runInsights(args, outputRoot) {
     console.log('UTC days: '+JSON.stringify(report.days_utc)+'; undated: '+report.missing_canonical_timestamp);
     console.log('Recorded component revision counts: '+JSON.stringify(report.recorded_component_revision_counts));
     console.log('Repeated action ID groups: '+JSON.stringify(report.repeated_action_id_groups));
+    for (const group of report.action_outcomes ?? []) {
+      console.log('Action from '+group.reference+' ('+group.status+'): '+JSON.stringify(group.outcomes)+' unknown='+JSON.stringify(group.unknown));
+    }
     for(const item of report.attention) {
       const stages = item.unreadable_stages ? ' (unreadable stages: '+item.unreadable_stages.join(', ')+')' : '';
       console.log('Review '+item.run_id+': '+item.reasons.join(', ')+stages);
