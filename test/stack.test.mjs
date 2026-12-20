@@ -3564,6 +3564,41 @@ test("verify --all exits 0 when every case verified or is only unavailable", asy
   assert.match(empty.stdout, /no cases in this page\n/);
 });
 
+test("verify --select checks an ordered handoff and keeps missing cases visible", async () => {
+  const { outputRoot, runner } = await verifyStore();
+  const opts = { verifyOptions: { depsDir: verifierDeps(), lockPath: LOCK, runner } };
+  const args = ["verify", "--root", outputRoot, "--json", "--select", "2035-04-unavailable", "--select", "2035-05-verified"];
+  const result = await captureMain(args, opts);
+  assert.equal(result.exitCode, 0);
+  const page = JSON.parse(result.stdout);
+  assert.deepEqual(page.results.map(row => row.status), ["unavailable", "verified"]);
+  assert.equal(page.next_cursor, null);
+  const missing = await captureMain([...args, "--select", "missing"], opts);
+  assert.equal(missing.exitCode, 1);
+  assert.equal(JSON.parse(missing.stdout).counts.unreadable, 1);
+  for (const extra of [["--all"], ["--select", "2035-05-verified"], ["--limit", "25"], ["--pages", "1"],
+    ["--select"], Array.from({ length: 49 }, (_, i) => ["--select", "case-" + i]).flat()]) {
+    assert.equal((await captureMain([...args, ...extra], opts)).exitCode, 2);
+  }
+});
+
+test("verify --require-verified requires nonempty proof and preserves the actual statuses", async () => {
+  const { outputRoot, runner } = await verifyStore({ only: ["verified", "unavailable"] });
+  const opts = { verifyOptions: { depsDir: verifierDeps(), lockPath: LOCK, runner } };
+  const args = ["verify", "--root", outputRoot, "--require-verified"];
+  const pass = await captureMain([...args, "--select", "2035-05-verified"], opts);
+  assert.equal(pass.exitCode, 0);
+  assert.match(pass.stdout, /required verification: passed/);
+  for (const selection of [["--all"], ["--all", "--before", "000"], ["--select", "2035-04-unavailable"]]) {
+    const result = await captureMain([...args, ...selection, "--json"], opts);
+    assert.equal(result.exitCode, 1);
+    const report = JSON.parse(result.stdout);
+    assert.equal(report.require_verified, true);
+    assert.equal(report.ok, false);
+    assert.equal(report.counts.unavailable, report.scanned === 0 ? 0 : 1);
+  }
+});
+
 test("verify --all pages a store with the cases cursor", async () => {
   const { outputRoot, runner } = await verifyStore();
   const depsDir = verifierDeps();

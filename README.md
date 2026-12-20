@@ -88,6 +88,19 @@ node ./bin/aas.mjs verify --all --limit 20 --pages 3 --json
 
 The default is one page of 25 cases. Select 1 to 10 pages of 1 to 50 cases each. The command lists the store once, newest first. If `next_cursor` has a value, repeat the command with `--before RUN_ID` using that value. Each report includes every scanned case, even when a file is unreadable. Conflicting, unsupported, unreadable or failed verifications anywhere in the batch cause exit 1. Cases without saved proof appear as `unavailable` and do not cause failure on their own.
 
+For a handoff with specific IDs, verify just those cases in the order supplied.
+
+```sh
+node ./bin/aas.mjs verify --select RUN_A --select RUN_B --require-verified --json
+```
+
+Select 1 to 50 distinct IDs. Missing IDs appear as unreadable. Selection has no
+cursor and cannot be mixed with `--all` or its paging options.
+Use `--require-verified` with either batch mode to require at least one case
+and verified proof for every case in the batch. Empty batches and unavailable
+evidence then exit 1. The report keeps the original per-case statuses. A
+successful page only covers that page, so check `next_cursor` for more work.
+
 ## What's being checked
 
 | Stage | Library | Role |
