@@ -77,6 +77,24 @@ and date filters. Keep the same window to inspect the group or use
 reference or missing action ID stops the command. Repeated IDs alone cannot
 establish that records represent the same transaction.
 
+To check a restored case against its original without moving files, run
+
+```sh
+aas compare run-a run-a --root original --against-root restored \
+  --require-present outcome --require-same outcome --json
+```
+
+Only the reference comes from `original`. The right side, including every
+`--against` target in a batch, comes from `restored`. A missing target stays
+unavailable even if the original store also contains that ID.
+
+Two absent fields can be equal. Add `--require-present FIELD` for each scalar
+that must be recorded on both sides. Missing, null and blank values fail,
+while exit code zero counts as present. JSON groups omissions by side under
+`missing_fields`. A changed value passes presence alone. Combine it with
+`--require-same` to require a match as well. Presence supports the comparison
+fields below except the structured `components`, `requested_settings` and `stages`.
+
 For one reference and several candidates, run
 `aas compare base --against trial-a --against trial-b --require-same exit_code --json`.
 Each of up to 25 distinct targets is compared in order against one snapshot of the reference.

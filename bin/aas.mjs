@@ -352,8 +352,8 @@ Usage:
   aas insights [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--compare-days earlier later] [--max-rate measure percent] [--action-outcomes] [--by-domain] [--by-revision component] [--require-readable] [--json]
   aas desk help
   aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--day YYYY-MM-DD|undated] [--revision component sha|missing|invalid|conflicting] [--measure name] [--sample counted|eligible|excluded] [--unreadable-stage any|decide|act|prove] [--same-action-as run-id] [--search text] [--json]
-  aas compare <run-id> <run-id> [--require-same field] [--root output-dir] [--json|--markdown]
-  aas compare <reference> --against run-id [--against run-id ...] [--require-same field] [--root output-dir] [--json|--markdown]
+  aas compare <run-id> <run-id> [--require-same field] [--require-present field] [--root output-dir] [--against-root output-dir] [--json|--markdown]
+  aas compare <reference> --against run-id [--against run-id ...] [--require-same field] [--require-present field] [--root output-dir] [--against-root output-dir] [--json|--markdown]
   aas prune --keep <n> [--root output-dir] [--dry-run] [--json]
   aas doctor [--for demo|replay] [--json]
   aas --version [--json]
@@ -427,6 +427,8 @@ Options:
   --dry-run                prune: report what would be removed without deleting
   --for demo|replay        doctor: the workflow to check (default: demo)
   --against run-id         Compare up to 25 distinct saved cases with one reference
+  --against-root PATH      Read comparison targets from a second saved store
+  --require-present field  Fail on missing scalar metadata on either side (repeatable)
   --require-same field     Fail on a changed comparison field, e.g. exit_code (repeatable)
   --markdown               Print the readable Markdown form (compare, inspect)
   --json                   Print machine-readable JSON
@@ -1663,9 +1665,10 @@ const COMPARED_FIELDS = [
  * infers causation, and identical metadata is not presented as proof of
  * identical evidence.
  */
-export function compareRuns(leftId, rightId, { outputRoot = DEFAULT_PATHS.outputRoot } = {}) {
+export function compareRuns(leftId, rightId, { outputRoot = DEFAULT_PATHS.outputRoot, againstRoot = outputRoot } = {}) {
   assertRunsDirectory(outputRoot);
-  return compareSummaries(comparisonInput("left", leftId, outputRoot), comparisonInput("right", rightId, outputRoot));
+  if (againstRoot !== outputRoot) assertRunsDirectory(againstRoot);
+  return compareSummaries(comparisonInput("left", leftId, outputRoot), comparisonInput("right", rightId, againstRoot));
 }
 
 function comparisonInput(label, runId, outputRoot) {
@@ -2379,6 +2382,9 @@ async function runCompareCommand(args, { asJson, outputRoot = DEFAULT_PATHS.outp
   const ids = [];
   const targets = [];
   const required = new Set();
+  const present = new Set();
+  const scalarFields = COMPARED_FIELDS.filter(field => field !== "requested_settings" && field !== "stages");
+  let againstRoot;
   let format;
   for (let i = 0; i < args.length; i++) {
     const token = args[i];
@@ -2391,6 +2397,18 @@ async function runCompareCommand(args, { asJson, outputRoot = DEFAULT_PATHS.outp
         throw new UsageError("Use --against with up to 25 distinct run IDs");
       }
       targets.push(id);
+    } else if (token === "--against-root") {
+      const path = args[++i];
+      if (againstRoot !== undefined || !path?.trim() || path.startsWith("--")) {
+        throw new UsageError("--against-root requires one output directory path");
+      }
+      againstRoot = path;
+    } else if (token === "--require-present") {
+      const field = args[++i];
+      if (present.has(field) || !scalarFields.includes(field)) {
+        throw new UsageError("Choose distinct scalar fields from " + scalarFields.join(", "));
+      }
+      present.add(field);
     } else if (token === "--require-same") {
       const field = args[++i];
       if (required.has(field) || !(COMPARED_FIELDS.includes(field) || field === "components")) {
@@ -2408,12 +2426,20 @@ async function runCompareCommand(args, { asJson, outputRoot = DEFAULT_PATHS.outp
   }
   if (!batch) targets.push(ids[1]);
   assertRunsDirectory(outputRoot);
+  if (againstRoot !== undefined) assertRunsDirectory(againstRoot);
   const reference = comparisonInput("left", ids[0], outputRoot);
+  const missingFields = summary => [...present].filter(field => {
+    const value = summary?.[field];
+    return value == null || (typeof value === "string" && !value.trim());
+  });
   const comparisons = targets.map((id) => {
-    const result = compareSummaries(reference, comparisonInput("right", id, outputRoot));
+    const result = compareSummaries(reference, comparisonInput("right", id, againstRoot ?? outputRoot));
     const changed = result.differences.map(({ field }) => field).filter((field) => required.has(field));
+    const missing = { left: missingFields(result.left), right: missingFields(result.right) };
     return {
-      ok: result.classification !== "not-comparable" && changed.length === 0,
+      ok: result.classification !== "not-comparable" && changed.length === 0 &&
+        missing.left.length === 0 && missing.right.length === 0,
+      ...(present.size ? { missing_fields: missing } : {}),
       ...(batch ? { run_id: id } : {}),
       ...(required.size ? { required_differences: changed } : {}),
       ...result,
@@ -2434,6 +2460,12 @@ async function runCompareCommand(args, { asJson, outputRoot = DEFAULT_PATHS.outp
         const status = result.classification === "not-comparable" ? "unavailable"
           : result.required_differences.join(", ") || "none";
         process.stdout.write(`Required differences: ${status}\n`);
+      }
+      if (present.size) {
+        const absent = Object.entries(result.missing_fields).flatMap(
+          ([side, fields]) => fields.map(field => side + "." + field),
+        );
+        process.stdout.write("Missing fields: " + (absent.join(", ") || "none") + "\n");
       }
       if (batch) process.stdout.write("\n");
     }

@@ -2076,6 +2076,45 @@ function writeCase(outputRoot, runId, { schema = "agent-action-stack.run/v1", st
   return dir;
 }
 
+test("compare reads targets exclusively from the second store even for repeated run IDs", async () => {
+  const root = tempRoot();
+  const restored = tempRoot();
+  writeCase(root, "one");
+  writeCase(root, "absent");
+  writeCase(restored, "one", { report: { run_id: "one", stages: { act: { outcome: "settled" } } } });
+  writeCase(restored, "two");
+  const args = ["compare", "one", "--root", root, "--against-root", restored];
+  const batch = await captureMain([...args, "--against", "one", "--against", "absent", "--against", "two",
+    "--require-same", "outcome", "--json"]);
+  assert.equal(batch.exitCode, 1);
+  const rows = JSON.parse(batch.stdout).comparisons;
+  assert.deepEqual(rows.map(row => row.ok), [false, false, true]);
+  assert.equal(rows[0].left.outcome, "compensated");
+  assert.equal(rows[0].right.outcome, "settled");
+  assert.equal(rows[1].classification, "not-comparable");
+  const pair = compareRuns("one", "one", { outputRoot: root, againstRoot: restored });
+  assert.deepEqual(rows[0].differences, pair.differences);
+  assert.equal((await captureMain([...args, "one", "--against-root", restored])).exitCode, 2);
+});
+
+test("compare separates absence on either side from equality and preserves exit code zero", async () => {
+  const root = tempRoot();
+  for (const id of ["a", "b"]) writeCase(root, id, { report: { run_id: id, stages: {} } });
+  writeCase(root, "c");
+  const args = ["compare", "a", "--root", root];
+  const gate = ["--require-present", "outcome", "--require-present", "exit_code"];
+  assert.equal((await captureMain([...args, "b", "--require-same", "outcome"])).exitCode, 0);
+  const result = await captureMain([...args, "--against", "b", "--against", "c", ...gate, "--json"]);
+  assert.equal(result.exitCode, 1);
+  assert.deepEqual(JSON.parse(result.stdout).comparisons.map(row => row.missing_fields), [
+    { left: ["outcome"], right: ["outcome"] }, { left: ["outcome"], right: [] },
+  ]);
+  assert.match((await captureMain([...args, "b", ...gate, "--markdown"])).stdout, /left\.outcome, right\.outcome/);
+  for (const field of ["exit_code", "stages", "nonsense"]) {
+    assert.equal((await captureMain([...args, "b", ...gate, "--require-present", field])).exitCode, 2);
+  }
+});
+
 test("compare keeps reviewing against the reference after a missing case", async () => {
   const root = tempRoot();
   for (const id of ["first", "second", "last"]) writeCase(root, id);
