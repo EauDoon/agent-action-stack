@@ -76,23 +76,58 @@ function actionOutcomes(page, groups) {
   });
 }
 
+function compareDays(rows, dates) {
+  const [earlier, later] = dates.map(day => {
+    const selected = rows.filter(row => utcDay(row.created_at) === day);
+    return {day, readable: selected.length, measures: measures(selected)};
+  });
+  const change_points = {};
+  for (const name of Object.keys(CASE_MEASURES)) {
+    const a = earlier.measures[name], b = later.measures[name];
+    const denominator = a.denominator * b.denominator;
+    const difference = b.numerator * a.denominator - a.numerator * b.denominator;
+    change_points[name] = denominator ? Math.round(difference * 10000 / denominator) / 100 : null;
+  }
+  return {earlier, later, change_points};
+}
+
+function rateLimit(measure, value) {
+  if (!Object.hasOwn(CASE_MEASURES, measure) || !/^(?:0|[1-9]\d?|100)(?:\.\d{1,2})?$/.test(value)
+      || Number(value) > 100) {
+    throw new UsageError('Use --max-rate with a known measure and 0 to 100 percent (up to two decimal places).');
+  }
+  return {measure, limit_percent: Number(value)};
+}
+
 export function runInsights(args, outputRoot) {
   const opt={}, seen=new Set();
   let clean=false;
   let pages=1;
-  let component;
+  let component, dates, cap;
   for(let i=0;i<args.length;i++){
     const k=args[i];
     if(seen.has(k))throw new UsageError('Repeated insights option');
     seen.add(k);
     if(k==='--json' || k==='--by-domain' || k==='--action-outcomes') continue;
+    if (k === '--compare-days') {
+      dates = [args[++i], args[++i]];
+      if (dates.some(day => !day || day === 'undated' || utcDay(day + 'T00:00:00.000Z') !== day)
+          || dates[0] >= dates[1]) {
+        throw new UsageError('Use --compare-days with two different UTC dates (YYYY-MM-DD), earlier first.');
+      }
+      continue;
+    }
+    if (k === '--max-rate') {
+      cap = rateLimit(args[++i], args[++i]);
+      continue;
+    }
     if(k==='--by-revision'){
       component=args[++i];
       if(!COMPONENTS.includes(component)) throw new UsageError('Choose a component: '+COMPONENTS.join(', '));
       continue;
     }
     if(k==='--require-readable'){clean=true;continue;}
-    if(!['--before','--limit','--pages'].includes(k) || i+1===args.length) throw new UsageError('Usage: aas insights [--before id] [--limit 1..50] [--pages 1..10] [--action-outcomes] [--by-domain] [--by-revision component] [--require-readable] [--json]');
+    if(!['--before','--limit','--pages'].includes(k) || i+1===args.length) throw new UsageError('Usage: aas insights [--before id] [--limit 1..50] [--pages 1..10] [--compare-days earlier later] [--max-rate measure percent] [--action-outcomes] [--by-domain] [--by-revision component] [--require-readable] [--json]');
     const v=args[++i];
     if(k==='--before'){ if(!isValidRunId(v)||v.length>255)throw new UsageError('Invalid cursor'); opt.before=v;}
     if(k==='--limit'){ if(!/^[1-9]\d?$/.test(v)||Number(v)>50)throw new UsageError('Invalid limit'); opt.limit=Number(v);}
@@ -121,12 +156,36 @@ export function runInsights(args, outputRoot) {
       [...groups].map(([revision, rows]) => [revision, {cases: rows.length, measures: measures(rows)}]))};
   }
   if(pages > 1) report.limitations='Rates use the recorded inputs for each measure. Repeated IDs are grouped across the selected window.';
-  const passed=!clean || (report.scanned>0 && report.coverage.numerator===report.scanned && !report.readable_cases_with_unreadable_stage);
+  if (dates) report.day_comparison = compareDays(page.cases, dates);
+  if (cap) {
+    const selected = report.day_comparison?.later;
+    const observed = (selected?.measures ?? report.measures)[cap.measure];
+    // Compare counts in basis points before rounding any displayed percentage.
+    const exceeded = observed.numerator * 10000 > Math.round(cap.limit_percent * 100) * observed.denominator;
+    const decision = !observed.denominator ? 'no-data' : exceeded ? 'exceeded' : 'within';
+    report.max_rate = {...cap, scope: selected?.day ?? 'window', observed, decision};
+  }
+  const readable = report.scanned>0 && report.coverage.numerator===report.scanned && !report.readable_cases_with_unreadable_stage;
+  const passed = (!clean || readable) && (!cap || report.max_rate.decision === 'within');
   if(seen.has('--json')) console.log(JSON.stringify({ok:passed, ...report},null,2));
   else {
     const scope = pages > 1 ? 'up to '+pages+' pages' : 'one page';
     console.log('Case insights: '+report.readable+'/'+report.scanned+' readable ('+scope+')');
     for(const [name,value] of Object.entries(report.measures))console.log(name+': '+value.numerator+'/'+value.denominator);
+    if (report.day_comparison) {
+      const {earlier, later, change_points} = report.day_comparison;
+      console.log('UTC comparison: ' + earlier.day + ' to ' + later.day);
+      for (const [name, points] of Object.entries(change_points)) {
+        const a = earlier.measures[name], b = later.measures[name];
+        console.log(name + ': ' + a.numerator + '/' + a.denominator + ' to ' + b.numerator + '/' + b.denominator
+          + ' (' + (points === null ? 'no comparison' : points + ' percentage points') + ')');
+      }
+    }
+    if (cap) {
+      const {scope, observed, decision} = report.max_rate;
+      console.log(scope + ' ' + cap.measure + ' ' + observed.numerator + '/' + observed.denominator
+        + ' maximum ' + cap.limit_percent + '%: ' + decision);
+    }
     for(const [domain,stats] of Object.entries(report.measures_by_domain ?? {})) {
       for(const [name,value] of Object.entries(stats)) console.log(domain+' '+name+': '+value.numerator+'/'+value.denominator);
     }

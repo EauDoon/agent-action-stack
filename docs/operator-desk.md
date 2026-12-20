@@ -4,6 +4,17 @@ Previously, an operator could inspect and replay a saved synthetic run. The desk
 
 ## Work a case
 
+Compare two UTC days in one history window and optionally check the later day's rate.
+
+```sh
+node bin/aas.mjs insights --pages 4 --compare-days 2024-02-29 2024-03-01 --json
+node bin/aas.mjs insights --pages 4 --max-rate nonzero_exit 5 --require-readable
+```
+
+Each day uses its own eligible cases for each measure. Read `day_comparison.change_points` as later minus earlier in percentage points. If either denominator is zero the difference is null. Both dates must be valid and increasing. The window may contain only part of a day. Undated runs stay in the overall counts.
+
+`--max-rate` checks a named measure over the entire window, or just the later day when combined with `--compare-days`. Use 0 to 100 percent with up to two decimal places. Equality passes. One in three exceeds 33.33% even if the report rounds to that number. An exceeded cap and a missing denominator both exit 1 with the report intact. The readability check applies independently to the whole window.
+
 To compare rates by recorded component commit, use the same history window for both commands.
 
 ```sh
