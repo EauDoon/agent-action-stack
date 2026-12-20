@@ -21,6 +21,35 @@ function writeCase(root, id, overrides = {}) {
   }
 }
 
+test('compare UTC rates before rounding and apply a cap to the later day', t => {
+  const root = mkdtempSync(join(tmpdir(), 'aas-days-'));
+  t.after(() => rmSync(root, {recursive:true, force:true}));
+  const days = ['2024-02-29', '2024-03-01'];
+  for (const [i, exit_code] of [1,0,0,0,0,0,1,0,0,null].entries()) {
+    writeCase(root, 'run-' + i, {exit_code, created_at: days[Number(i >= 6)] + 'T00:00:00.000Z'});
+  }
+  const run = (...args) => spawnSync(process.execPath, [cli,'insights','--root',root,'--limit','5',
+    '--pages','2','--json',...args], {encoding:'utf8'});
+  const compare = ['--compare-days', ...days];
+  const cap = ['--max-rate','nonzero_exit'];
+  const result = run(...compare,...cap,'33.33');
+  assert.equal(result.status, 1);
+  const data = JSON.parse(result.stdout);
+  assert.equal(data.day_comparison.change_points.nonzero_exit, 16.67);
+  assert.equal(data.day_comparison.later.readable, 4);
+  assert.equal(data.max_rate.decision, 'exceeded');
+  assert.equal(run(...compare,...cap,'33.34').status, 0);
+  assert.equal(run(...cap,'33.33').status, 0);
+  const empty = JSON.parse(run('--compare-days',days[0],'2024-04-01',...cap,'100').stdout);
+  assert.equal(empty.day_comparison.change_points.nonzero_exit, null);
+  assert.equal(empty.max_rate.decision, 'no-data');
+  assert.equal(empty.ok, false);
+  for (const args of [[...compare,...compare], [...cap,'0',...cap,'1'], [...cap,'100.01'],
+    [...cap,'1.001'], ['--compare-days',days[1],days[0]], ['--max-rate','fake','1']]) {
+    assert.equal(run(...args).status, 2);
+  }
+});
+
 test('exact action history and cross-page review distinguish divergent, missing and consistent outcomes', t => {
   const root = mkdtempSync(join(tmpdir(), 'aas-outcomes-'));
   t.after(() => rmSync(root, {recursive:true, force:true}));
