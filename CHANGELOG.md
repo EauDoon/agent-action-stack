@@ -8,6 +8,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Compare eligible rates across two UTC days and check an exact percentage limit for a window or the later day.
+
 - Find a saved case's exact action history and review differing or incomplete outcomes across repeated action IDs.
 
 - Compare several saved cases against one reference with repeated `--against` options and fail on named metadata differences with `--require-same`.

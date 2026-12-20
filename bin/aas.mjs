@@ -348,7 +348,7 @@ Usage:
   aas verify --all [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--json]
   aas inspect <run-id> [--root output-dir] [--json|--markdown]
   aas runs [--root output-dir] [--json]
-  aas insights [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--action-outcomes] [--by-domain] [--by-revision component] [--require-readable] [--json]
+  aas insights [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--compare-days earlier later] [--max-rate measure percent] [--action-outcomes] [--by-domain] [--by-revision component] [--require-readable] [--json]
   aas desk help
   aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--day YYYY-MM-DD|undated] [--revision component sha|missing|invalid|conflicting] [--measure name] [--sample counted|eligible|excluded] [--unreadable-stage any|decide|act|prove] [--same-action-as run-id] [--search text] [--json]
   aas compare <run-id> <run-id> [--require-same field] [--root output-dir] [--json|--markdown]
@@ -399,6 +399,8 @@ Options:
   --revision component pin cases: full commit, missing, invalid or conflicting
   --same-action-as run-id  Cases with the exact action ID of a saved reference
   --action-outcomes        Review divergent or missing outcomes for repeated action IDs
+  --compare-days DATE DATE Compare insights rates for earlier and later UTC dates
+  --max-rate MEASURE PCT   Fail above this rate or without data (later day if comparing)
   --by-domain              insights: show rates within each recorded domain
   --require-readable       insights: fail on empty, unreadable or damaged pages
   --pages 1..10            Combine pages for cases, insights or verify --all (default: 1)
