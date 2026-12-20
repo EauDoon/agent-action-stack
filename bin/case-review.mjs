@@ -169,15 +169,22 @@ function replayStatus(result) {
  * never writes to the store. Throws once, before any case, when a verifier
  * entrypoint is missing.
  */
-export function verifyCasePage({ outputRoot = DEFAULT_PATHS.outputRoot, before = null, limit = 25, depsDir = DEFAULT_PATHS.deps, lockPath = DEFAULT_PATHS.lock, runner } = {}, pages = 1) {
+export function verifyCasePage({ outputRoot = DEFAULT_PATHS.outputRoot, before = null, limit = 25, depsDir = DEFAULT_PATHS.deps, lockPath = DEFAULT_PATHS.lock, runner, selected = null } = {}, pages = 1) {
   assertPageOptions(before, limit, pages);
+  if (selected !== null && (!Array.isArray(selected) || !selected.length || selected.length > 50
+      || new Set(selected).size !== selected.length || !selected.every(id => isValidRunId(id) && id.length <= 255)
+      || before !== null || pages !== 1 || limit !== 25)) {
+    throw new UsageError("Select 1 to 50 distinct run ids without pagination.");
+  }
   for (const [name, entrypoint] of VERIFIER_ENTRYPOINTS) {
     if (!existsSync(join(depsDir, name, entrypoint))) {
       throw new Error(`Missing verifier deps/${name}/${entrypoint}. Run: npm run bootstrap`);
     }
   }
   const verifier = verifierRevisions({ depsDir, lockPath });
-  const { candidates, next_cursor } = listRunIdPage(outputRoot, before, limit * pages);
+  const { candidates, next_cursor } = selected === null
+    ? listRunIdPage(outputRoot, before, limit * pages)
+    : { candidates: [...selected], next_cursor: null };
   const counts = Object.fromEntries(VERIFY_STATUSES.map((status) => [status, 0]));
   const results = [];
   for (const runId of candidates) {

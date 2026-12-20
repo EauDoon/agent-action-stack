@@ -8,6 +8,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Verify an ordered selection of saved cases and optionally require verified proof for every case in a nonempty batch.
+
 - Compare eligible rates across two UTC days and check an exact percentage limit for a window or the later day.
 
 - Find a saved case's exact action history and review differing or incomplete outcomes across repeated action IDs.
