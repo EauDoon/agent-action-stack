@@ -103,10 +103,11 @@ export function runInsights(args, outputRoot) {
   const opt={}, seen=new Set();
   let clean=false;
   let pages=1;
-  let component, dates, cap, domain;
+  const caps = [];
+  let component, dates, domain;
   for(let i=0;i<args.length;i++){
     const k=args[i];
-    if(seen.has(k))throw new UsageError('Repeated insights option');
+    if(seen.has(k) && k !== '--max-rate')throw new UsageError('Repeated insights option');
     seen.add(k);
     if(k==='--json' || k==='--by-domain' || k==='--action-outcomes') continue;
     if (k === '--compare-days') {
@@ -125,7 +126,9 @@ export function runInsights(args, outputRoot) {
       continue;
     }
     if (k === '--max-rate') {
-      cap = rateLimit(args[++i], args[++i]);
+      const cap = rateLimit(args[++i], args[++i]);
+      if (caps.some(item => item.measure === cap.measure)) throw new UsageError('Use one limit per measure.');
+      caps.push(cap);
       continue;
     }
     if(k==='--by-revision'){
@@ -143,15 +146,20 @@ export function runInsights(args, outputRoot) {
       pages=Number(v);
     }
   }
-  if (domain && !cap) throw new UsageError('--rate-domain requires --max-rate.');
+  if (domain && !caps.length) throw new UsageError('--rate-domain requires --max-rate.');
   const page=listCasePage({outputRoot,...opt}, pages);
   const report=analyzePage(page);
   if (seen.has('--action-outcomes')) {
     report.action_outcomes = actionOutcomes(page, report.repeated_action_id_groups);
   }
   if(seen.has('--by-domain')) {
-    report.measures_by_domain=Object.fromEntries(Object.keys(report.results.domains).map(domain =>
-      [domain, measures(page.cases.filter(row => domainOf(row) === domain))]));
+    const groups = Object.keys(report.results.domains).map(key =>
+      [key, page.cases.filter(row => domainOf(row) === key)]);
+    report.measures_by_domain = Object.fromEntries(groups.map(([key, rows]) => [key, measures(rows)]));
+    if (dates) {
+      report.day_comparisons_by_domain = Object.fromEntries(groups.map(([key, rows]) =>
+        [key, compareDays(rows, dates)]));
+    }
   }
   if(component) {
     const groups = new Map();
@@ -165,36 +173,42 @@ export function runInsights(args, outputRoot) {
   }
   if(pages > 1) report.limitations='Rates use the recorded inputs for each measure. Repeated IDs are grouped across the selected window.';
   if (dates) report.day_comparison = compareDays(page.cases, dates);
-  if (cap) {
+  const decisions = [];
+  if (caps.length) {
     const selected = report.day_comparison?.later;
     const population = domain
       ? measures(page.cases.filter(row => domainOf(row) === domain &&
           (!selected || utcDay(row.created_at) === selected.day)))
       : selected?.measures ?? report.measures;
-    const observed = population[cap.measure];
-    // Compare counts in basis points before rounding any displayed percentage.
-    const exceeded = observed.numerator * 10000 > Math.round(cap.limit_percent * 100) * observed.denominator;
-    const decision = !observed.denominator ? 'no-data' : exceeded ? 'exceeded' : 'within';
-    report.max_rate = {...cap, domain, scope: selected?.day ?? 'window', observed, decision};
+    for (const cap of caps) {
+      const observed = population[cap.measure];
+      // Compare counts in basis points before rounding any displayed percentage.
+      const exceeded = observed.numerator * 10000 > Math.round(cap.limit_percent * 100) * observed.denominator;
+      const decision = !observed.denominator ? 'no-data' : exceeded ? 'exceeded' : 'within';
+      decisions.push({...cap, domain, scope: selected?.day ?? 'window', observed, decision});
+    }
+    if (decisions.length === 1) report.max_rate = decisions[0];
+    else report.max_rates = decisions;
   }
   const readable = report.scanned>0 && report.coverage.numerator===report.scanned && !report.readable_cases_with_unreadable_stage;
-  const passed = (!clean || readable) && (!cap || report.max_rate.decision === 'within');
+  const passed = (!clean || readable) && decisions.every(item => item.decision === 'within');
   if(seen.has('--json')) console.log(JSON.stringify({ok:passed, ...report},null,2));
   else {
     const scope = pages > 1 ? 'up to '+pages+' pages' : 'one page';
     console.log('Case insights: '+report.readable+'/'+report.scanned+' readable ('+scope+')');
     for(const [name,value] of Object.entries(report.measures))console.log(name+': '+value.numerator+'/'+value.denominator);
-    if (report.day_comparison) {
-      const {earlier, later, change_points} = report.day_comparison;
-      console.log('UTC comparison: ' + earlier.day + ' to ' + later.day);
+    const comparisons = report.day_comparison
+      ? [['', report.day_comparison], ...Object.entries(report.day_comparisons_by_domain ?? {})] : [];
+    for (const [label, {earlier, later, change_points}] of comparisons) {
+      console.log((label ? label + ' ' : '') + 'UTC comparison: ' + earlier.day + ' to ' + later.day);
       for (const [name, points] of Object.entries(change_points)) {
         const a = earlier.measures[name], b = later.measures[name];
         console.log(name + ': ' + a.numerator + '/' + a.denominator + ' to ' + b.numerator + '/' + b.denominator
           + ' (' + (points === null ? 'no comparison' : points + ' percentage points') + ')');
       }
     }
-    if (cap) {
-      const {scope, observed, decision} = report.max_rate;
+    for (const cap of decisions) {
+      const {scope, observed, decision} = cap;
       console.log((domain ? domain + ' ' : '') + scope + ' ' + cap.measure + ' ' + observed.numerator + '/' + observed.denominator
         + ' maximum ' + cap.limit_percent + '%: ' + decision);
     }
