@@ -47,6 +47,14 @@ node bin/aas.mjs cases --limit 25 --pages 4 --day undated
 
 A date selects the matching `days_utc` group. Use `undated` to find readable cases counted in `missing_canonical_timestamp`. These include missing times, impossible dates and timestamps outside the exact UTC format `YYYY-MM-DDTHH:mm:ss.sssZ`. Unreadable runs stay in `unavailable`. The cursor advances past the whole scanned window even if no dates match.
 
+For a multi-day review, use `cases --between-days 2024-02-28 2024-03-01`.
+Both UTC dates count. Undated cases stay out of the range. Use `--day`
+separately. To review every readable case flagged by insights, use
+`cases --attention any` or select a single reason with `--attention disputed`,
+`nonzero-exit`, `unknown-exit-code` or `unreadable-stage-artifact`.
+These filters work together within the same scanned window. Each matching
+case appears once. Inspect `unavailable` separately for unreadable cases.
+
 To see which saved cases contributed to a rate, use the same root, cursor, page size and page count as the insights report.
 
 ```sh

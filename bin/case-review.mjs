@@ -85,9 +85,32 @@ function assertMeasureOptions(measure, sample) {
   }
 }
 
-export function listCasePage({ outputRoot = DEFAULT_PATHS.outputRoot, before = null, limit = 25, day = null, domain = null, outcome = null, unreadableStage = null, search = null, measure = null, sample = null, sameActionAs = null, revision = null } = {}, pages = 1) {
-  assertPageOptions(before, limit, pages);
+const attentionReasons = ['unknown-exit-code', 'nonzero-exit', 'unreadable-stage-artifact', 'disputed'];
+
+export function caseAttention(row) {
+  const flags = [];
+  if (!Number.isSafeInteger(row.exit_code)) flags.push('unknown-exit-code');
+  else if (row.exit_code !== 0) flags.push('nonzero-exit');
+  if (row.artifacts_unreadable.length) flags.push('unreadable-stage-artifact');
+  if (row.outcome === 'disputed') flags.push('disputed');
+  return flags;
+}
+
+function assertCaseFilters(day, betweenDays, attention) {
   assertDay(day);
+  if (betweenDays !== null && (day !== null || !Array.isArray(betweenDays) || betweenDays.length !== 2
+      || betweenDays.some(value => typeof value !== 'string' || value === 'undated'
+        || utcDay(value + 'T00:00:00.000Z') !== value) || betweenDays[0] > betweenDays[1])) {
+    throw new Error('Use --between-days with two ordered UTC dates (YYYY-MM-DD) without --day.');
+  }
+  if (attention !== null && attention !== 'any' && !attentionReasons.includes(attention)) {
+    throw new Error('Use --attention any or one of ' + attentionReasons.join(', ') + '.');
+  }
+}
+
+export function listCasePage({ outputRoot = DEFAULT_PATHS.outputRoot, before = null, limit = 25, day = null, betweenDays = null, attention = null, domain = null, outcome = null, unreadableStage = null, search = null, measure = null, sample = null, sameActionAs = null, revision = null } = {}, pages = 1) {
+  assertPageOptions(before, limit, pages);
+  assertCaseFilters(day, betweenDays, attention);
   assertRevision(revision);
   assertMeasureOptions(measure, sample);
   if (domain !== null && !['refund','inventory','unknown'].includes(domain)) throw new Error('Domain filter must be refund, inventory, or unknown.');
@@ -110,6 +133,14 @@ export function listCasePage({ outputRoot = DEFAULT_PATHS.outputRoot, before = n
       if (reference && summary.action_id !== reference.action_id) continue;
       if (revision && revisionOf(summary, revision.component) !== revision.value.toLowerCase()) continue;
       if (day !== null && utcDay(summary.created_at) !== day) continue;
+      if (betweenDays) {
+        const recorded = utcDay(summary.created_at);
+        if (recorded === 'undated' || recorded < betweenDays[0] || recorded > betweenDays[1]) continue;
+      }
+      if (attention !== null) {
+        const reasons = caseAttention(summary);
+        if (attention === 'any' ? !reasons.length : !reasons.includes(attention)) continue;
+      }
       if (domain !== null && domainOf(summary) !== domain) continue;
       if (outcome !== null && (summary.outcome ?? 'none') !== outcome) continue;
       if (measure !== null) {
@@ -241,13 +272,18 @@ export function parseCasePageArgs(args) {
       result.sameActionAs = id;
       continue;
     }
+    if (key === "--between-days") {
+      if (result.betweenDays) throw new Error('Repeated --between-days option.');
+      result.betweenDays = [args[++i], args[++i]];
+      continue;
+    }
     if (key === "--revision") {
       if (result.revision) throw new Error("Repeated --revision option.");
       result.revision = {component: args[++i], value: args[++i]};
       assertRevision(result.revision);
       continue;
     }
-    if (!["--before", "--limit", "--pages", "--day", "--domain", "--outcome", "--measure", "--sample", "--unreadable-stage", "--search"].includes(key) || i + 1 >= args.length || Object.hasOwn(result, field)) throw new Error("Usage: aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--day YYYY-MM-DD|undated] [--revision component sha|missing|invalid|conflicting] [--measure name] [--sample counted|eligible|excluded] [--unreadable-stage any|decide|act|prove] [--same-action-as run-id] [--search text] [--json]");
+    if (!["--before", "--limit", "--pages", "--day", "--attention", "--domain", "--outcome", "--measure", "--sample", "--unreadable-stage", "--search"].includes(key) || i + 1 >= args.length || Object.hasOwn(result, field)) throw new Error("Usage: aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--day YYYY-MM-DD|undated | --between-days start end] [--attention reason] [--revision component sha|missing|invalid|conflicting] [--measure name] [--sample counted|eligible|excluded] [--unreadable-stage any|decide|act|prove] [--same-action-as run-id] [--search text] [--json]");
     const value = args[++i];
     if (key === "--unreadable-stage") assertUnreadableStage(value);
     if (key === "--search" && value.startsWith("-")) throw new Error("Missing value for cases option: --search");
@@ -258,7 +294,7 @@ export function parseCasePageArgs(args) {
     if (key === "--pages" && !/^(?:[1-9]|10)$/.test(value)) throw new Error("History requires 1 to 10 pages.");
     result[field] = key === "--limit" || key === "--pages" ? Number(value) : value;
   }
-  assertDay(result.day ?? null);
+  assertCaseFilters(result.day ?? null, result.betweenDays ?? null, result.attention ?? null);
   assertMeasureOptions(result.measure ?? null, result.sample ?? null);
   return result;
 }

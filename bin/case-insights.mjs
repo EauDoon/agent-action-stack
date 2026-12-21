@@ -1,5 +1,5 @@
 /** Descriptive statistics over one bounded page. Never invokes a verifier or executes a case. */
-import {COMPONENTS, revisionOf, CASE_MEASURES, STAGE_STATUSES, domainOf, listCasePage, utcDay} from './case-review.mjs';
+import {caseAttention, COMPONENTS, revisionOf, CASE_MEASURES, STAGE_STATUSES, domainOf, listCasePage, utcDay} from './case-review.mjs';
 import {UsageError, isValidRunId} from './aas.mjs';
 
 const STAGES = ['decide','act','prove'];
@@ -26,11 +26,8 @@ export function analyzePage(page) {
     count(domains,d); count(outcomes,o); count(modes,row.prove_mode===null?'none':bucket(row.prove_mode,['rail-review','simulate']));
     cohort[d]??={}; count(cohort[d],o);
     for(const s of STAGES) count(stages[s],bucket(row.stages[s],STAGE_STATUSES));
-    const flags=[];
-    if (!Number.isSafeInteger(row.exit_code)) flags.push('unknown-exit-code');
-    else if (row.exit_code !== 0) flags.push('nonzero-exit');
-    if(row.artifacts_unreadable.length){badArtifacts++;flags.push('unreadable-stage-artifact');}
-    if(o==='disputed')flags.push('disputed');
+    const flags = caseAttention(row);
+    if (row.artifacts_unreadable.length) badArtifacts++;
     if(flags.length) {
       const item = {run_id:row.run_id, reasons:flags};
       if(row.artifacts_unreadable.length) item.unreadable_stages = [...row.artifacts_unreadable];
