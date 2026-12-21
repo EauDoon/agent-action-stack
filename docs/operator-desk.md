@@ -4,6 +4,22 @@ Previously, an operator could inspect and replay a saved synthetic run. The desk
 
 ## Work a case
 
+To inspect a handoff, reuse its ordered selection without running verification.
+
+```sh
+node bin/aas.mjs cases --select run-a --select run-c --json
+node bin/aas.mjs cases --pages 3 --policy-id review-v1 --json
+```
+
+Repeat `--select` for 1 to 50 distinct IDs. Only the named cases are
+scanned, in the given order, with no cursor or pagination options.
+Missing or unreadable summaries appear in `unavailable`. Other filters
+still apply to readable cases. Listing does not replay or verify evidence.
+
+Use `--policy-id` on a page or selection to match the exact case-sensitive
+recorded policy ID. Unlike `--search`, it excludes similar policy names
+and matches in unrelated fields. A missing ID never matches.
+
 Compare two UTC days in one history window and optionally check the later day's rate.
 
 ```sh

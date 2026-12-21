@@ -115,16 +115,34 @@ function assertCaseFilters(day, betweenDays, attention) {
   }
 }
 
-export function listCasePage({ outputRoot = DEFAULT_PATHS.outputRoot, before = null, limit = 25, day = null, betweenDays = null, attention = null, domain = null, outcome = null, unreadableStage = null, search = null, measure = null, sample = null, sameActionAs = null, revision = null } = {}, pages = 1) {
+function assertSelection(selected, before, limit, pages) {
+  if (selected !== null && (!Array.isArray(selected) || !selected.length || selected.length > 50
+      || new Set(selected).size !== selected.length || !selected.every(id => isValidRunId(id) && id.length <= 255)
+      || before !== null || pages !== 1 || limit !== 25)) {
+    throw new UsageError("Select 1 to 50 distinct run ids without pagination.");
+  }
+}
+
+function assertPolicyId(value) {
+  if (typeof value !== 'string' || !value.trim() || value.startsWith('--')) {
+    throw new Error('Provide one recorded policy ID.');
+  }
+}
+
+export function listCasePage({ outputRoot = DEFAULT_PATHS.outputRoot, before = null, limit = 25, day = null, betweenDays = null, attention = null, domain = null, outcome = null, unreadableStage = null, search = null, measure = null, sample = null, sameActionAs = null, revision = null, selected = null, policyId = null } = {}, pages = 1) {
   assertPageOptions(before, limit, pages);
   assertCaseFilters(day, betweenDays, attention);
+  assertSelection(selected, before, limit, pages);
+  if (policyId !== null) assertPolicyId(policyId);
   assertRevision(revision);
   assertMeasureOptions(measure, sample);
   if (domain !== null && !['refund','inventory','unknown'].includes(domain)) throw new Error('Domain filter must be refund, inventory, or unknown.');
   if (outcome !== null && !['settled','compensated','disputed','none'].includes(outcome)) throw new Error('Outcome filter must be settled, compensated, disputed, or none.');
   if (unreadableStage !== null) assertUnreadableStage(unreadableStage);
   if (search !== null && (typeof search !== 'string' || !search.trim() || search.length > 200)) throw new Error('Search must contain 1 to 200 characters.');
-  const { candidates, next_cursor } = listRunIdPage(outputRoot, before, limit * pages);
+  const { candidates, next_cursor } = selected === null
+    ? listRunIdPage(outputRoot, before, limit * pages)
+    : { candidates: [...selected], next_cursor: null };
   let reference;
   if (sameActionAs !== null) {
     if (!isValidRunId(sameActionAs) || sameActionAs.length > 255) throw new Error('Invalid reference run ID.');
@@ -137,6 +155,7 @@ export function listCasePage({ outputRoot = DEFAULT_PATHS.outputRoot, before = n
   for (const runId of candidates) {
     try {
       const summary = reference?.run_id === runId ? reference : summarizeRun(runId, { outputRoot });
+      if (policyId !== null && summary.policy_id !== policyId) continue;
       if (reference && summary.action_id !== reference.action_id) continue;
       if (revision && revisionOf(summary, revision.component) !== revision.value.toLowerCase()) continue;
       if (day !== null && utcDay(summary.created_at) !== day) continue;
@@ -209,11 +228,7 @@ function replayStatus(result) {
  */
 export function verifyCasePage({ outputRoot = DEFAULT_PATHS.outputRoot, before = null, limit = 25, depsDir = DEFAULT_PATHS.deps, lockPath = DEFAULT_PATHS.lock, runner, selected = null } = {}, pages = 1) {
   assertPageOptions(before, limit, pages);
-  if (selected !== null && (!Array.isArray(selected) || !selected.length || selected.length > 50
-      || new Set(selected).size !== selected.length || !selected.every(id => isValidRunId(id) && id.length <= 255)
-      || before !== null || pages !== 1 || limit !== 25)) {
-    throw new UsageError("Select 1 to 50 distinct run ids without pagination.");
-  }
+  assertSelection(selected, before, limit, pages);
   for (const [name, entrypoint] of VERIFIER_ENTRYPOINTS) {
     if (!existsSync(join(depsDir, name, entrypoint))) {
       throw new Error(`Missing verifier deps/${name}/${entrypoint}. Run: npm run bootstrap`);
@@ -273,6 +288,16 @@ export function parseCasePageArgs(args) {
     const key = args[i];
     if (key === "--json") continue;
     const field = key === "--unreadable-stage" ? "unreadableStage" : key.slice(2);
+    if (key === "--select") {
+      (result.selected ??= []).push(args[++i]);
+      continue;
+    }
+    if (key === "--policy-id") {
+      if (result.policyId !== undefined) throw new Error('Repeated --policy-id option.');
+      result.policyId = args[++i];
+      assertPolicyId(result.policyId);
+      continue;
+    }
     if (key === "--same-action-as") {
       const id = args[++i];
       if (!isValidRunId(id) || id.length > 255 || result.sameActionAs) throw new Error('Choose one valid reference run ID.');
@@ -290,7 +315,7 @@ export function parseCasePageArgs(args) {
       assertRevision(result.revision);
       continue;
     }
-    if (!["--before", "--limit", "--pages", "--day", "--attention", "--domain", "--outcome", "--measure", "--sample", "--unreadable-stage", "--search"].includes(key) || i + 1 >= args.length || Object.hasOwn(result, field)) throw new Error("Usage: aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--day YYYY-MM-DD|undated | --between-days start end] [--attention reason] [--revision component sha|missing|invalid|conflicting] [--measure name] [--sample counted|eligible|excluded] [--unreadable-stage any|decide|act|prove] [--same-action-as run-id] [--search text] [--json]");
+    if (!["--before", "--limit", "--pages", "--day", "--attention", "--domain", "--outcome", "--measure", "--sample", "--unreadable-stage", "--search"].includes(key) || i + 1 >= args.length || Object.hasOwn(result, field)) throw new Error("Usage: aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--select run-id ...] [--policy-id ID] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--day YYYY-MM-DD|undated | --between-days start end] [--attention reason] [--revision component sha|missing|invalid|conflicting] [--measure name] [--sample counted|eligible|excluded] [--unreadable-stage any|decide|act|prove] [--same-action-as run-id] [--search text] [--json]");
     const value = args[++i];
     if (key === "--unreadable-stage") assertUnreadableStage(value);
     if (key === "--search" && value.startsWith("-")) throw new Error("Missing value for cases option: --search");
@@ -300,6 +325,12 @@ export function parseCasePageArgs(args) {
     if (key === "--limit" && !/^[1-9][0-9]?$/.test(value)) throw new Error("Invalid history limit.");
     if (key === "--pages" && !/^(?:[1-9]|10)$/.test(value)) throw new Error("History requires 1 to 10 pages.");
     result[field] = key === "--limit" || key === "--pages" ? Number(value) : value;
+  }
+  if (result.selected) {
+    if (['before', 'limit', 'pages'].some(key => Object.hasOwn(result, key))) {
+      throw new Error('Cannot paginate an explicit selection.');
+    }
+    assertSelection(result.selected, null, 25, 1);
   }
   assertCaseFilters(result.day ?? null, result.betweenDays ?? null, result.attention ?? null);
   assertMeasureOptions(result.measure ?? null, result.sample ?? null);
