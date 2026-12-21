@@ -2097,6 +2097,32 @@ test("compare reads targets exclusively from the second store even for repeated 
   assert.equal((await captureMain([...args, "one", "--against-root", restored])).exitCode, 2);
 });
 
+test("compare pairs original and restored cases by ID and keeps later pairs after gaps", async () => {
+  const root = tempRoot();
+  const restored = tempRoot();
+  writeCase(root, "missing-right");
+  writeCase(restored, "missing-left");
+  for (const dir of [root, restored]) {
+    writeCase(dir, "one");
+    writeCase(dir, "two", { report: {run_id:"two", stages:{act:{outcome:"settled"}}} });
+  }
+  const args = ["compare", "--root", root, "--against-root", restored, "--require-same", "outcome"];
+  const select = ["--pair", "two", "--pair", "one"];
+  const valid = await captureMain([...args, ...select, "--json"]);
+  assert.equal(valid.exitCode, 0);
+  const report = JSON.parse(valid.stdout);
+  assert.equal(report.paired, true);
+  assert.deepEqual(report.comparisons.map(row => [row.left.run_id, row.right.run_id]), [["two","two"],["one","one"]]);
+  const partial = await captureMain([...args, "--pair", "missing-left", "--pair", "missing-right", ...select, "--json"]);
+  assert.equal(partial.exitCode, 1);
+  assert.deepEqual(JSON.parse(partial.stdout).comparisons.map(row => row.ok), [false,false,true,true]);
+  assert.match((await captureMain([...args, ...select, "--markdown"])).stdout, /Pair two/);
+  for (const extra of [["--pair", "one"], ["--against", "two"], ["one"]]) {
+    assert.equal((await captureMain([...args, ...select, ...extra])).exitCode, 2);
+  }
+  assert.equal((await captureMain(["compare", ...select])).exitCode, 2);
+});
+
 test("compare separates absence on either side from equality and preserves exit code zero", async () => {
   const root = tempRoot();
   for (const id of ["a", "b"]) writeCase(root, id, { report: { run_id: id, stages: {} } });

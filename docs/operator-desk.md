@@ -90,6 +90,17 @@ Only the reference comes from `original`. The right side, including every
 `--against` target in a batch, comes from `restored`. A missing target stays
 unavailable even if the original store also contains that ID.
 
+For several restored cases, match each ID to its own original in a single run.
+
+```sh
+aas compare --root original --against-root restored --pair run-a --pair run-b --require-same outcome --json
+```
+
+Use up to 25 distinct IDs. The report keeps each pair in request order and
+continues past either missing side, returning exit 1 for an incomplete batch.
+Only the requested fields gate differences. Omit positional IDs and `--against`
+when pairing stores.
+
 Two absent fields can be equal. Add `--require-present FIELD` for each scalar
 that must be recorded on both sides. Missing, null and blank values fail,
 while exit code zero counts as present. JSON groups omissions by side under
