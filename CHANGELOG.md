@@ -8,6 +8,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Check a rate threshold for one domain without losing overall history coverage.
+
 - Compare cases across two saved stores and independently require recorded fields on both sides.
 
 - Verify an ordered selection of saved cases and optionally require verified proof for every case in a nonempty batch.
