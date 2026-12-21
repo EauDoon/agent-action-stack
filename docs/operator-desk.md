@@ -120,6 +120,19 @@ continues past either missing side, returning exit 1 for an incomplete batch.
 Only the requested fields gate differences. Omit positional IDs and `--against`
 when pairing stores.
 
+Use `--pair-page 25` in place of explicit pairs to compare the union of run
+IDs in both stores, in descending ID order. Use `--before ID` with the
+returned `next_cursor` to continue. Missing originals, missing copies,
+unreadable cases and empty pages all exit 1. A page covers up to 25 IDs
+and assumes the stores remain unchanged while paging.
+
+For a controlled comparison, use
+`aas compare base trial --allow-change domain --json`. A domain change
+is permitted. Any additional difference fails and appears under
+`unexpected_differences`. Repeat the option for additional permitted
+fields. It works for pairs and batches and cannot be mixed with
+`--require-same`. Use `--require-present` as well for mandatory values.
+
 Two absent fields can be equal. Add `--require-present FIELD` for each scalar
 that must be recorded on both sides. Missing, null and blank values fail,
 while exit code zero counts as present. JSON groups omissions by side under

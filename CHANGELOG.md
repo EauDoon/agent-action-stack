@@ -8,6 +8,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Compare pages of restored cases across both stores and flag differences outside an explicit set of allowed changes.
+
 - Review saved cases over a UTC date range or by the attention reasons reported in insights.
 
 - Compare UTC-day trends within each recorded domain and check several rate limits over the same window.
