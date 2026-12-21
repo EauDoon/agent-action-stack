@@ -419,3 +419,32 @@ test('CLI gate refuses incomplete and empty pages; produces and consumes bounded
   for(const args of [['--limit','51'],['--limit','0'],['--json'],['--fake']])assert.equal(run(...args).status,2);
   assert.deepEqual(names,readdirSync(join(outputRoot,'runs')));
 });
+
+test('opposite daily domain changes and independent rate limits share a scan', t => {
+  const root = mkdtempSync(join(tmpdir(), 'aas-domain-days-'));
+  t.after(() => rmSync(root, {recursive:true, force:true}));
+  const rows = [[1,'refund',0],[1,'inventory',1],[2,'inventory',0],[2,'refund',1]];
+  for (const [index,[day,domain,exit_code]] of rows.entries()) {
+    const id = 'run-' + index;
+    writeCase(root, id, {exit_code, created_at:'2026-02-0'+day+'T00:00:00.000Z'});
+    const file = join(root, 'runs', id, 'report.json');
+    writeFileSync(file, JSON.stringify({...JSON.parse(readFileSync(file)), domain}));
+  }
+  const run = (...args) => spawnSync(process.execPath, [cli,'insights','--root',root,
+    '--limit','2','--pages','2',...args], {encoding:'utf8'});
+  const days = ['--compare-days','2026-02-01','2026-02-02','--by-domain'];
+  const result = JSON.parse(run(...days,'--json').stdout);
+  assert.equal(result.day_comparison.change_points.nonzero_exit, 0);
+  assert.equal(result.day_comparisons_by_domain.inventory.change_points.nonzero_exit, -100);
+  assert.equal(result.day_comparisons_by_domain.refund.change_points.nonzero_exit, 100);
+  assert.match(run(...days).stdout, /refund UTC comparison/);
+  const caps = ['--max-rate','compensation_among_recorded_outcomes','0','--max-rate','nonzero_exit'];
+  assert.equal(run(...caps,'50').status, 0);
+  const failure = run(...caps,'49','--json');
+  assert.equal(failure.status, 1);
+  assert.deepEqual(JSON.parse(failure.stdout).max_rates.map(r => r.decision), ['within','exceeded']);
+  const missing = run(...days,...caps,'50','--rate-domain','unknown','--json');
+  assert.equal(missing.status, 1);
+  assert.deepEqual(JSON.parse(missing.stdout).max_rates.map(r => r.decision), ['no-data','no-data']);
+  assert.match(run(...caps,'49').stdout, /maximum 49%: exceeded/);
+});
