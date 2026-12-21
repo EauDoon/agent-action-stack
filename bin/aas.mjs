@@ -351,7 +351,7 @@ Usage:
   aas runs [--root output-dir] [--json]
   aas insights [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--compare-days earlier later] [--max-rate measure percent [--rate-domain refund|inventory|unknown]] [--action-outcomes] [--by-domain] [--by-revision component] [--require-readable] [--json]
   aas desk help
-  aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--day YYYY-MM-DD|undated | --between-days start end] [--attention reason] [--revision component sha|missing|invalid|conflicting] [--measure name] [--sample counted|eligible|excluded] [--unreadable-stage any|decide|act|prove] [--same-action-as run-id] [--search text] [--json]
+  aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--select run-id ...] [--policy-id ID] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--day YYYY-MM-DD|undated | --between-days start end] [--attention reason] [--revision component sha|missing|invalid|conflicting] [--measure name] [--sample counted|eligible|excluded] [--unreadable-stage any|decide|act|prove] [--same-action-as run-id] [--search text] [--json]
   aas compare <run-id> <run-id> [--require-same field] [--require-present field] [--root output-dir] [--against-root output-dir] [--json|--markdown]
   aas compare --pair-page 1..25 [--before run-id] --against-root output-dir [--root output-dir] [--allow-change field] [--json|--markdown]
   aas compare --pair <run-id> [--pair <run-id> ...] --against-root output-dir [--root output-dir] [--require-same field] [--require-present field] [--json|--markdown]
@@ -408,7 +408,8 @@ Options:
   --by-domain              insights: show rates and requested day comparisons per domain
   --require-readable       insights: fail on empty, unreadable or damaged pages
   --pages 1..10            Combine pages for cases, insights or verify --all (default: 1)
-  --select run-id          Batch verify 1 to 50 distinct cases in the given order
+  --select run-id          List or verify 1 to 50 distinct cases in the given order
+  --policy-id ID           Match the exact recorded policy ID in cases
   --require-verified       Fail an empty batch or any case without verified proof
   --all                    verify: re-verify saved cases newest first and
                            name the verifier revisions (exit 1 on a conflicting,
