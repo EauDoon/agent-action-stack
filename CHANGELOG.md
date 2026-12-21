@@ -8,6 +8,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Match multiple restored cases to their own originals with repeated `compare --pair` options.
+
 - Check a rate threshold for one domain without losing overall history coverage.
 
 - Compare cases across two saved stores and independently require recorded fields on both sides.
