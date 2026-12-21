@@ -15,6 +15,17 @@ Each day uses its own eligible cases for each measure. Read `day_comparison.chan
 
 `--max-rate` checks a named measure over the entire window, or just the later day when combined with `--compare-days`. Use 0 to 100 percent with up to two decimal places. Equality passes. One in three exceeds 33.33% even if the report rounds to that number. An exceeded cap and a missing denominator both exit 1 with the report intact. The readability check applies independently to the whole window.
 
+Repeat `--max-rate` for distinct measures to check them on the same scan.
+For example, `aas insights --max-rate nonzero_exit 5 --max-rate policy_stop 10 --json`
+returns both decisions in `max_rates` in argument order. All limits must pass.
+A single limit keeps its original `max_rate` output. Repeating the same measure
+exits 2. The same domain and date filters apply to every limit.
+
+Combine `--compare-days 2026-02-01 2026-02-02 --by-domain` to see trends
+that cancel out in the overall figures. Look in `day_comparisons_by_domain`
+for the counts and percentage-point changes alongside the overall comparison.
+A missing denominator on either day yields a null change for that measure.
+
 For a limit on one domain, run `aas insights --by-domain --max-rate nonzero_exit 10 --rate-domain refund`. One failed refund out of one exceeds 10% even alongside nine successful inventory cases. The other choices are `inventory` and `unknown`. Only the limit uses this filter, including on the later day of a comparison. The overall rates, cursor and readability coverage still describe the original window. A domain without eligible cases returns `no-data` and exits 1.
 
 To compare rates by recorded component commit, use the same history window for both commands.
