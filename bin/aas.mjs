@@ -353,6 +353,7 @@ Usage:
   aas desk help
   aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--day YYYY-MM-DD|undated | --between-days start end] [--attention reason] [--revision component sha|missing|invalid|conflicting] [--measure name] [--sample counted|eligible|excluded] [--unreadable-stage any|decide|act|prove] [--same-action-as run-id] [--search text] [--json]
   aas compare <run-id> <run-id> [--require-same field] [--require-present field] [--root output-dir] [--against-root output-dir] [--json|--markdown]
+  aas compare --pair-page 1..25 [--before run-id] --against-root output-dir [--root output-dir] [--allow-change field] [--json|--markdown]
   aas compare --pair <run-id> [--pair <run-id> ...] --against-root output-dir [--root output-dir] [--require-same field] [--require-present field] [--json|--markdown]
   aas compare <reference> --against run-id [--against run-id ...] [--require-same field] [--require-present field] [--root output-dir] [--against-root output-dir] [--json|--markdown]
   aas prune --keep <n> [--root output-dir] [--dry-run] [--json]
@@ -431,6 +432,8 @@ Options:
   --keep <n>               prune: keep the n newest runs, plus the latest pointer's run
   --dry-run                prune: report what would be removed without deleting
   --for demo|replay        doctor: the workflow to check (default: demo)
+  --allow-change field     Fail on any unlisted difference (repeatable, all comparison modes)
+  --pair-page 1..25        Compare a page of IDs from both stores, including one-sided entries
   --pair run-id            Match each selected ID to itself in a second store (up to 25)
   --against run-id         Compare up to 25 distinct saved cases with one reference
   --against-root PATH      Read comparison targets from a second saved store
@@ -2389,6 +2392,8 @@ async function runCompareCommand(args, { asJson, outputRoot = DEFAULT_PATHS.outp
   const targets = [];
   const required = new Set();
   const present = new Set();
+  const allowed = new Set();
+  let pageLimit, before = null, page;
   const scalarFields = COMPARED_FIELDS.filter(field => field !== "requested_settings" && field !== "stages");
   let againstRoot;
   let targetMode;
@@ -2398,6 +2403,21 @@ async function runCompareCommand(args, { asJson, outputRoot = DEFAULT_PATHS.outp
     if (token === "--json" || token === "--markdown") {
       if (format) throw new UsageError("Choose one comparison output format");
       format = token;
+    } else if (token === "--pair-page") {
+      const value = args[++i];
+      if (targetMode || !/^(?:[1-9]|1[0-9]|2[0-5])$/.test(value)) throw new UsageError("Use one --pair-page size from 1 to 25.");
+      targetMode = token;
+      pageLimit = Number(value);
+    } else if (token === "--before") {
+      const id = args[++i];
+      if (before !== null || !isValidRunId(id) || id.startsWith("-") || id.length > 255) throw new UsageError("Invalid comparison cursor.");
+      before = id;
+    } else if (token === "--allow-change") {
+      const field = args[++i];
+      if (allowed.has(field) || !(COMPARED_FIELDS.includes(field) || field === "components")) {
+        throw new UsageError("Choose distinct comparison fields for --allow-change.");
+      }
+      allowed.add(field);
     } else if (token === "--against" || token === "--pair") {
       if (targetMode && targetMode !== token) throw new UsageError("Choose either --pair or --against");
       targetMode = token;
@@ -2429,10 +2449,12 @@ async function runCompareCommand(args, { asJson, outputRoot = DEFAULT_PATHS.outp
     } else ids.push(token);
   }
 
-  const batch = targets.length > 0;
-  const paired = targetMode === "--pair";
+  if (allowed.size && required.size) throw new UsageError("Choose either --allow-change or --require-same.");
+  if (before !== null && !pageLimit) throw new UsageError("Use --before only with --pair-page.");
+  const batch = targets.length > 0 || Boolean(pageLimit);
+  const paired = targetMode === "--pair" || Boolean(pageLimit);
   if (paired && (ids.length || !againstRoot)) {
-    throw new UsageError("Use --pair with --against-root and no positional run IDs");
+    throw new UsageError("Use --pair or --pair-page with --against-root and no positional run IDs");
   }
   if (!paired && ids.length !== (batch ? 1 : 2)) {
     throw new UsageError("Usage: aas compare <reference> <run-id> or aas compare <reference> --against <run-id> ...");
@@ -2440,6 +2462,11 @@ async function runCompareCommand(args, { asJson, outputRoot = DEFAULT_PATHS.outp
   if (!batch) targets.push(ids[1]);
   assertRunsDirectory(outputRoot);
   if (againstRoot !== undefined) assertRunsDirectory(againstRoot);
+  if (pageLimit) {
+    const { pairedRunPage } = await import("./case-review.mjs");
+    page = pairedRunPage(outputRoot, againstRoot, before, pageLimit);
+    targets.push(...page.candidates);
+  }
   const reference = paired ? null : comparisonInput("left", ids[0], outputRoot);
   const missingFields = summary => [...present].filter(field => {
     const value = summary?.[field];
@@ -2448,7 +2475,8 @@ async function runCompareCommand(args, { asJson, outputRoot = DEFAULT_PATHS.outp
   const comparisons = targets.map((id) => {
     const left = reference ?? comparisonInput("left", id, outputRoot);
     const result = compareSummaries(left, comparisonInput("right", id, againstRoot ?? outputRoot));
-    const changed = result.differences.map(({ field }) => field).filter((field) => required.has(field));
+    const changed = result.differences.map(({ field }) => field)
+      .filter(field => allowed.size ? !allowed.has(field) : required.has(field));
     const missing = { left: missingFields(result.left), right: missingFields(result.right) };
     return {
       ok: result.classification !== "not-comparable" && changed.length === 0 &&
@@ -2456,17 +2484,20 @@ async function runCompareCommand(args, { asJson, outputRoot = DEFAULT_PATHS.outp
       ...(present.size ? { missing_fields: missing } : {}),
       ...(batch ? { run_id: id } : {}),
       ...(required.size ? { required_differences: changed } : {}),
+      ...(allowed.size ? { unexpected_differences: changed } : {}),
       ...result,
     };
   });
-  const ok = comparisons.every((item) => item.ok);
+  const ok = comparisons.length > 0 && comparisons.every((item) => item.ok);
   if (asJson) {
-    const report = paired ? { ok, paired: true, comparisons }
+    const report = paired ? { ok, paired: true, comparisons,
+      ...(page ? {scanned: comparisons.length, next_cursor: page.next_cursor} : {}) }
       : batch ? { ok, reference: ids[0], comparisons } : comparisons[0];
     process.stdout.write(JSON.stringify(report, null, 2) + "\n");
   } else {
     const markdown = format === "--markdown";
     const renderer = markdown ? await import("./case-review.mjs") : null;
+    if (page) process.stdout.write("Pairs scanned: " + comparisons.length + " / next cursor: " + (page.next_cursor ?? "(end)") + "\n");
     for (const result of comparisons) {
       if (batch && !markdown) process.stdout.write(`case: ${result.run_id}\n`);
       if (paired && markdown) process.stdout.write("## Pair " + renderer.markdownText(result.run_id) + "\n\n");
@@ -2476,6 +2507,11 @@ async function runCompareCommand(args, { asJson, outputRoot = DEFAULT_PATHS.outp
         const status = result.classification === "not-comparable" ? "unavailable"
           : result.required_differences.join(", ") || "none";
         process.stdout.write(`Required differences: ${status}\n`);
+      }
+      if (allowed.size) {
+        const status = result.classification === "not-comparable" ? "unavailable"
+          : result.unexpected_differences.join(", ") || "none";
+        process.stdout.write("Unexpected differences: " + status + "\n");
       }
       if (present.size) {
         const absent = Object.entries(result.missing_fields).flatMap(
