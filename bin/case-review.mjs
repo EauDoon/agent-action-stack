@@ -26,6 +26,13 @@ function listRunIdPage(outputRoot, before, limit) {
   return { candidates, next_cursor: ids.length > limit ? candidates.at(-1) : null };
 }
 
+export function pairedRunPage(left, right, before, limit) {
+  // The first N+1 keys from each store contain the first N+1 of their union.
+  const ids = [...new Set([left, right].flatMap(root => listRunIdPage(root, before, limit + 1).candidates))]
+    .sort().reverse();
+  return { candidates: ids.slice(0, limit), next_cursor: ids.length > limit ? ids[limit - 1] : null };
+}
+
 function assertUnreadableStage(value) {
   if (!["any", "decide", "act", "prove"].includes(value)) throw new Error("Unreadable stage must be any, decide, act, or prove.");
 }
