@@ -402,9 +402,9 @@ Options:
   --same-action-as run-id  Cases with the exact action ID of a saved reference
   --action-outcomes        Review divergent or missing outcomes for repeated action IDs
   --compare-days DATE DATE Compare insights rates for earlier and later UTC dates
-  --max-rate MEASURE PCT   Fail above this rate or without data (later day if comparing)
+  --max-rate MEASURE PCT   Limit one measure, repeat for distinct measures (later day if comparing)
   --rate-domain DOMAIN     Apply the rate limit to one domain in the same window or later day
-  --by-domain              insights: show rates within each recorded domain
+  --by-domain              insights: show rates and requested day comparisons per domain
   --require-readable       insights: fail on empty, unreadable or damaged pages
   --pages 1..10            Combine pages for cases, insights or verify --all (default: 1)
   --select run-id          Batch verify 1 to 50 distinct cases in the given order
