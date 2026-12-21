@@ -31,6 +31,11 @@ Each day uses its own eligible cases for each measure. Read `day_comparison.chan
 
 `--max-rate` checks a named measure over the entire window, or just the later day when combined with `--compare-days`. Use 0 to 100 percent with up to two decimal places. Equality passes. One in three exceeds 33.33% even if the report rounds to that number. An exceeded cap and a missing denominator both exit 1 with the report intact. The readability check applies independently to the whole window.
 
+Each limit names the runs in its numerator and the runs excluded for missing
+inputs, restricted to the same domain and day as the limit. For this fixed
+denominator, `maximum_count` is the largest allowed integer and `excess_count`
+is the number above it. Both are null without eligible cases.
+
 Repeat `--max-rate` for distinct measures to check them on the same scan.
 For example, `aas insights --max-rate nonzero_exit 5 --max-rate policy_stop 10 --json`
 returns both decisions in `max_rates` in argument order. All limits must pass.
@@ -106,6 +111,11 @@ action IDs across the selected window. Two or more known outcomes mark a group
 divergent. Missing or unfamiliar outcomes are listed separately. With no
 known divergence, any unknown makes a group incomplete. Only fully observed
 agreement is marked consistent. These labels describe recorded metadata.
+
+Use `action_summary` to count each distinct recorded ID once, including
+singletons. Only complete agreement counts toward an outcome. Divergent
+and incomplete groups list one reference run each. Runs without a usable
+ID appear under `missing_id`. The raw run counts stay separate.
 
 Take the group's reference run ID into `aas cases --same-action-as RUN --pages 3`.
 This uses exact, case-sensitive action identity and accepts the usual outcome

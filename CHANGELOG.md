@@ -8,6 +8,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Count outcomes by distinct recorded action ID and trace rate limits to the counted and excluded runs.
+
 - List the cases in an ordered handoff and filter by the exact recorded policy ID.
 
 - Compare pages of restored cases across both stores and flag differences outside an explicit set of allowed changes.
