@@ -485,3 +485,40 @@ test('case triage matches insights flags and respects inclusive dates and the ra
     assert.equal(run('cases',...args).status,2);
   }
 });
+
+test('list an ordered selection without unrelated scans and preserve unavailable IDs', t => {
+  const root = mkdtempSync(join(tmpdir(), 'aas-select-cases-'));
+  t.after(() => rmSync(root, {recursive:true, force:true}));
+  for (const id of ['a', 'b', 'c']) writeCase(root, id);
+  const run = (...args) => spawnSync(process.execPath, [cli,'cases','--root',root,'--json',...args], {encoding:'utf8'});
+  const ids = ['--select','a','--select','missing','--select','c'];
+  const result = run(...ids);
+  assert.equal(result.status, 0, result.stderr);
+  const page = JSON.parse(result.stdout);
+  assert.deepEqual(page.cases.map(row => row.run_id), ['a','c']);
+  assert.deepEqual([page.unavailable,page.scanned,page.next_cursor], [['missing'],3,null]);
+  for (const options of [['--select','a'],['--select'],['--pages','1'],['--limit','25'],['--before','c']]) {
+    assert.equal(run(...ids,...options).status, 2);
+  }
+});
+
+test('exact policy filter differs from substring search on similar cohorts', t => {
+  const root = mkdtempSync(join(tmpdir(), 'aas-policy-cases-'));
+  t.after(() => rmSync(root, {recursive:true, force:true}));
+  for (const [id, policy] of [['a','demo'], ['b','demo2'], ['c','Demo'], ['demo',null]]) {
+    writeCase(root,id);
+    const dir = join(root,'runs',id);
+    const file = join(dir,JSON.parse(readFileSync(join(dir,'manifest.json'))).report);
+    const report = JSON.parse(readFileSync(file));
+    report.stages.decide.policy_id = policy;
+    writeFileSync(file,JSON.stringify(report));
+  }
+  const run = (...args) => spawnSync(process.execPath, [cli,'cases','--root',root,'--json',...args], {encoding:'utf8'});
+  const ids = (...args) => JSON.parse(run(...args).stdout).cases.map(row => row.run_id);
+  assert.equal(ids('--search','demo').length,4);
+  assert.deepEqual(ids('--policy-id','demo'),['a']);
+  assert.deepEqual(ids('--select','b','--select','c','--policy-id','Demo'),['c']);
+  for (const args of [[], [' '], ['demo','--policy-id','Demo']]) {
+    assert.equal(run('--policy-id',...args).status,2);
+  }
+});
