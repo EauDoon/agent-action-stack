@@ -351,7 +351,7 @@ Usage:
   aas runs [--root output-dir] [--json]
   aas insights [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--compare-days earlier later] [--max-rate measure percent [--rate-domain refund|inventory|unknown]] [--action-outcomes] [--by-domain] [--by-revision component] [--require-readable] [--json]
   aas desk help
-  aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--day YYYY-MM-DD|undated] [--revision component sha|missing|invalid|conflicting] [--measure name] [--sample counted|eligible|excluded] [--unreadable-stage any|decide|act|prove] [--same-action-as run-id] [--search text] [--json]
+  aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--day YYYY-MM-DD|undated | --between-days start end] [--attention reason] [--revision component sha|missing|invalid|conflicting] [--measure name] [--sample counted|eligible|excluded] [--unreadable-stage any|decide|act|prove] [--same-action-as run-id] [--search text] [--json]
   aas compare <run-id> <run-id> [--require-same field] [--require-present field] [--root output-dir] [--against-root output-dir] [--json|--markdown]
   aas compare --pair <run-id> [--pair <run-id> ...] --against-root output-dir [--root output-dir] [--require-same field] [--require-present field] [--json|--markdown]
   aas compare <reference> --against run-id [--against run-id ...] [--require-same field] [--require-present field] [--root output-dir] [--against-root output-dir] [--json|--markdown]
@@ -418,6 +418,9 @@ Options:
   --outcome settled|compensated|disputed|none
                            Filter a cases page by saved act outcome
   --day YYYY-MM-DD|undated Filter cases by the UTC day used in insights
+  --between-days start end Filter cases by inclusive UTC dates (YYYY-MM-DD)
+  --attention reason       any, disputed, unknown-exit-code, nonzero-exit or
+                           unreadable-stage-artifact from the insights report
   --measure name           Cases behind an insights measure (policy_stop,
                            nonzero_exit or compensation_among_recorded_outcomes)
   --sample counted|eligible|excluded

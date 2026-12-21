@@ -448,3 +448,40 @@ test('opposite daily domain changes and independent rate limits share a scan', t
   assert.deepEqual(JSON.parse(missing.stdout).max_rates.map(r => r.decision), ['no-data','no-data']);
   assert.match(run(...caps,'49').stdout, /maximum 49%: exceeded/);
 });
+
+test('case triage matches insights flags and respects inclusive dates and the raw cursor', t => {
+  const root = mkdtempSync(join(tmpdir(), 'aas-triage-'));
+  t.after(() => rmSync(root, {recursive:true, force:true}));
+  const days = ['2024-02-28','2024-02-29','2024-03-01','2024-03-02','2024-02-31'];
+  days.forEach((day, i) => {
+    writeCase(root, 'r'+i, {exit_code:[0,1,null,0,0][i], created_at:day+'T23:59:59.999Z'});
+    const dir = join(root, 'runs', 'r'+i);
+    const file = join(dir, JSON.parse(readFileSync(join(dir, 'manifest.json'))).report);
+    const report = JSON.parse(readFileSync(file));
+    if (i !== 1) report.stages.act.outcome = 'settled';
+    writeFileSync(file, JSON.stringify(report));
+  });
+  mkdirSync(join(root,'runs','z'));
+  const run = (cmd,...args) => spawnSync(process.execPath, [cli,cmd,'--root',root,'--json',...args], {encoding:'utf8'});
+  const cases = (...args) => {
+    const result = run('cases',...args);
+    assert.equal(result.status, 0, result.stderr);
+    const page = JSON.parse(result.stdout);
+    assert.deepEqual(page.unavailable,['z']);
+    return {...page, ids:page.cases.map(c => c.run_id)};
+  };
+  const range = ['--between-days','2024-02-29','2024-03-01'];
+  assert.deepEqual(cases(...range).ids,['r2','r1']);
+  const page = cases(...range,'--limit','4');
+  assert.deepEqual([page.ids,page.scanned,page.next_cursor],[['r2'],4,'r2']);
+  const reasons = JSON.parse(run('insights').stdout).attention;
+  assert.deepEqual(reasons.map(r => r.run_id),['z','r2','r1']);
+  assert.deepEqual(cases('--attention','any').ids,['r2','r1']);
+  assert.deepEqual(cases('--attention','disputed',...range).ids,['r1']);
+  assert.deepEqual(cases('--attention','unknown-exit-code').ids,['r2']);
+  for (const args of [[...range,'--day','undated'],[...range,...range],['--between-days','2024-03-01'],
+    ['--between-days','2024-02-30','2024-03-01'],['--between-days','2024-03-01','2024-02-29'],
+    ['--attention','other'],['--attention','any','--attention','any']]) {
+    assert.equal(run('cases',...args).status,2);
+  }
+});
