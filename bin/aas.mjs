@@ -349,7 +349,7 @@ Usage:
   aas verify --select run-id [--select run-id ...] [--root output-dir] [--require-verified] [--json]
   aas inspect <run-id> [--root output-dir] [--json|--markdown]
   aas runs [--root output-dir] [--json]
-  aas insights [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--compare-days earlier later] [--max-rate measure percent] [--action-outcomes] [--by-domain] [--by-revision component] [--require-readable] [--json]
+  aas insights [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--compare-days earlier later] [--max-rate measure percent [--rate-domain refund|inventory|unknown]] [--action-outcomes] [--by-domain] [--by-revision component] [--require-readable] [--json]
   aas desk help
   aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--day YYYY-MM-DD|undated] [--revision component sha|missing|invalid|conflicting] [--measure name] [--sample counted|eligible|excluded] [--unreadable-stage any|decide|act|prove] [--same-action-as run-id] [--search text] [--json]
   aas compare <run-id> <run-id> [--require-same field] [--require-present field] [--root output-dir] [--against-root output-dir] [--json|--markdown]
@@ -402,6 +402,7 @@ Options:
   --action-outcomes        Review divergent or missing outcomes for repeated action IDs
   --compare-days DATE DATE Compare insights rates for earlier and later UTC dates
   --max-rate MEASURE PCT   Fail above this rate or without data (later day if comparing)
+  --rate-domain DOMAIN     Apply the rate limit to one domain in the same window or later day
   --by-domain              insights: show rates within each recorded domain
   --require-readable       insights: fail on empty, unreadable or damaged pages
   --pages 1..10            Combine pages for cases, insights or verify --all (default: 1)

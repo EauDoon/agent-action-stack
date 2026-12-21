@@ -103,7 +103,7 @@ export function runInsights(args, outputRoot) {
   const opt={}, seen=new Set();
   let clean=false;
   let pages=1;
-  let component, dates, cap;
+  let component, dates, cap, domain;
   for(let i=0;i<args.length;i++){
     const k=args[i];
     if(seen.has(k))throw new UsageError('Repeated insights option');
@@ -114,6 +114,13 @@ export function runInsights(args, outputRoot) {
       if (dates.some(day => !day || day === 'undated' || utcDay(day + 'T00:00:00.000Z') !== day)
           || dates[0] >= dates[1]) {
         throw new UsageError('Use --compare-days with two different UTC dates (YYYY-MM-DD), earlier first.');
+      }
+      continue;
+    }
+    if (k === '--rate-domain') {
+      domain = args[++i];
+      if (!['inventory', 'refund', 'unknown'].includes(domain)) {
+        throw new UsageError('Choose a rate domain of inventory, refund or unknown.');
       }
       continue;
     }
@@ -136,6 +143,7 @@ export function runInsights(args, outputRoot) {
       pages=Number(v);
     }
   }
+  if (domain && !cap) throw new UsageError('--rate-domain requires --max-rate.');
   const page=listCasePage({outputRoot,...opt}, pages);
   const report=analyzePage(page);
   if (seen.has('--action-outcomes')) {
@@ -159,11 +167,15 @@ export function runInsights(args, outputRoot) {
   if (dates) report.day_comparison = compareDays(page.cases, dates);
   if (cap) {
     const selected = report.day_comparison?.later;
-    const observed = (selected?.measures ?? report.measures)[cap.measure];
+    const population = domain
+      ? measures(page.cases.filter(row => domainOf(row) === domain &&
+          (!selected || utcDay(row.created_at) === selected.day)))
+      : selected?.measures ?? report.measures;
+    const observed = population[cap.measure];
     // Compare counts in basis points before rounding any displayed percentage.
     const exceeded = observed.numerator * 10000 > Math.round(cap.limit_percent * 100) * observed.denominator;
     const decision = !observed.denominator ? 'no-data' : exceeded ? 'exceeded' : 'within';
-    report.max_rate = {...cap, scope: selected?.day ?? 'window', observed, decision};
+    report.max_rate = {...cap, domain, scope: selected?.day ?? 'window', observed, decision};
   }
   const readable = report.scanned>0 && report.coverage.numerator===report.scanned && !report.readable_cases_with_unreadable_stage;
   const passed = (!clean || readable) && (!cap || report.max_rate.decision === 'within');
@@ -183,7 +195,7 @@ export function runInsights(args, outputRoot) {
     }
     if (cap) {
       const {scope, observed, decision} = report.max_rate;
-      console.log(scope + ' ' + cap.measure + ' ' + observed.numerator + '/' + observed.denominator
+      console.log((domain ? domain + ' ' : '') + scope + ' ' + cap.measure + ' ' + observed.numerator + '/' + observed.denominator
         + ' maximum ' + cap.limit_percent + '%: ' + decision);
     }
     for(const [domain,stats] of Object.entries(report.measures_by_domain ?? {})) {

@@ -21,6 +21,36 @@ function writeCase(root, id, overrides = {}) {
   }
 }
 
+test('apply a rate ceiling to a single domain within the selected window and day', t => {
+  const root = mkdtempSync(join(tmpdir(), 'aas-rate-domain-'));
+  t.after(() => rmSync(root, {recursive:true, force:true}));
+  for (let i = 0; i < 10; i++) {
+    const id = 'run-' + i;
+    writeCase(root, id, {exit_code: Number(i === 9),
+      created_at: i === 9 ? '2026-01-01T12:00:00.000Z' : '2026-01-02T12:00:00.000Z'});
+    const dir = join(root, 'runs', id);
+    const file = join(dir, JSON.parse(readFileSync(join(dir, 'manifest.json'))).report);
+    writeFileSync(file, JSON.stringify({...JSON.parse(readFileSync(file)), domain:i === 9 ? 'refund' : 'inventory'}));
+  }
+  const run = (...args) => spawnSync(process.execPath, [cli, 'insights', '--root', root, '--json',
+    '--limit', '5', '--pages', '2', ...args], {encoding:'utf8'});
+  const cap = ['--max-rate', 'nonzero_exit', '10'];
+  const scoped = [...cap, '--rate-domain', 'refund'];
+  assert.equal(run(...cap).status, 0);
+  const result = run(...scoped);
+  assert.equal(result.status, 1);
+  const data = JSON.parse(result.stdout);
+  assert.equal(data.measures.nonzero_exit.denominator, 10);
+  assert.deepEqual(data.max_rate.observed, {numerator:1, denominator:1, percent:100});
+  assert.equal(data.max_rate.domain, 'refund');
+  assert.equal(run(...cap, '--rate-domain', 'inventory').status, 0);
+  const later = run(...scoped, '--compare-days', '2026-01-01', '2026-01-02');
+  assert.equal(later.status, 1);
+  assert.equal(JSON.parse(later.stdout).max_rate.decision, 'no-data');
+  assert.equal(run('--rate-domain', 'refund').status, 2);
+  assert.equal(run(...cap, '--rate-domain', 'other').status, 2);
+});
+
 test('compare UTC rates before rounding and apply a cap to the later day', t => {
   const root = mkdtempSync(join(tmpdir(), 'aas-days-'));
   t.after(() => rmSync(root, {recursive:true, force:true}));
