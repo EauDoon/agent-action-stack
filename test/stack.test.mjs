@@ -2123,6 +2123,46 @@ test("compare pairs original and restored cases by ID and keeps later pairs afte
   assert.equal((await captureMain(["compare", ...select])).exitCode, 2);
 });
 
+test("paired pages cover both stores once and preserve missing sides", async () => {
+  const left = tempRoot(), right = tempRoot();
+  for (const id of ["a", "c", "d"]) writeCase(left, id);
+  for (const id of ["b", "c", "d"]) writeCase(right, id);
+  const args = ["compare", "--root", left, "--against-root", right, "--pair-page", "2"];
+  const first = await captureMain([...args, "--json"]);
+  assert.equal(first.exitCode, 0);
+  const page = JSON.parse(first.stdout);
+  assert.deepEqual(page.comparisons.map(x => x.run_id), ["d","c"]);
+  assert.equal(page.next_cursor, "c");
+  const second = await captureMain([...args, "--before", page.next_cursor, "--json"]);
+  assert.equal(second.exitCode, 1);
+  const tail = JSON.parse(second.stdout);
+  assert.deepEqual(tail.comparisons.map(x => x.run_id), ["b","a"]);
+  assert.equal(tail.comparisons[0].left, null);
+  assert.equal(tail.comparisons[1].right, null);
+  assert.equal(tail.next_cursor, null);
+  assert.equal((await captureMain([...args, "--before", "a"])).exitCode, 1);
+  assert.match((await captureMain([...args, "--markdown"])).stdout, /next cursor: c/);
+  for (const bad of [["--pair", "a"], ["--pair-page", "1"], ["d"]]) {
+    assert.equal((await captureMain([...args, ...bad])).exitCode, 2);
+  }
+});
+
+test("compare permits declared changes but flags additional differences", async () => {
+  const root = tempRoot();
+  for (const id of ["one", "two", "three"]) writeCase(root, id, {prove:{result:{reviewId:"fixed"}}, report: {
+    run_id:id, domain:id === "one" ? "refund" : "inventory", stages:{act:{outcome:id === "three" ? "settled" : "disputed"}}
+  }});
+  const args = ["compare", "--root", root, "one", "--against", "two", "--against", "three", "--allow-change", "domain"];
+  const result = await captureMain([...args, "--json"]);
+  assert.equal(result.exitCode, 1);
+  assert.deepEqual(JSON.parse(result.stdout).comparisons.map(x => x.unexpected_differences), [[],["outcome"]]);
+  assert.equal((await captureMain([...args, "--allow-change", "outcome"])).exitCode, 0);
+  assert.match((await captureMain(args)).stdout, /Unexpected differences: outcome/);
+  for (const extra of [["--require-same", "state"], ["--allow-change", "domain"], ["--allow-change", "typo"]]) {
+    assert.equal((await captureMain([...args, ...extra])).exitCode, 2);
+  }
+});
+
 test("compare separates absence on either side from equality and preserves exit code zero", async () => {
   const root = tempRoot();
   for (const id of ["a", "b"]) writeCase(root, id, { report: { run_id: id, stages: {} } });
