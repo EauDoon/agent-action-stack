@@ -353,6 +353,7 @@ Usage:
   aas desk help
   aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--day YYYY-MM-DD|undated] [--revision component sha|missing|invalid|conflicting] [--measure name] [--sample counted|eligible|excluded] [--unreadable-stage any|decide|act|prove] [--same-action-as run-id] [--search text] [--json]
   aas compare <run-id> <run-id> [--require-same field] [--require-present field] [--root output-dir] [--against-root output-dir] [--json|--markdown]
+  aas compare --pair <run-id> [--pair <run-id> ...] --against-root output-dir [--root output-dir] [--require-same field] [--require-present field] [--json|--markdown]
   aas compare <reference> --against run-id [--against run-id ...] [--require-same field] [--require-present field] [--root output-dir] [--against-root output-dir] [--json|--markdown]
   aas prune --keep <n> [--root output-dir] [--dry-run] [--json]
   aas doctor [--for demo|replay] [--json]
@@ -427,6 +428,7 @@ Options:
   --keep <n>               prune: keep the n newest runs, plus the latest pointer's run
   --dry-run                prune: report what would be removed without deleting
   --for demo|replay        doctor: the workflow to check (default: demo)
+  --pair run-id            Match each selected ID to itself in a second store (up to 25)
   --against run-id         Compare up to 25 distinct saved cases with one reference
   --against-root PATH      Read comparison targets from a second saved store
   --require-present field  Fail on missing scalar metadata on either side (repeatable)
@@ -2386,16 +2388,19 @@ async function runCompareCommand(args, { asJson, outputRoot = DEFAULT_PATHS.outp
   const present = new Set();
   const scalarFields = COMPARED_FIELDS.filter(field => field !== "requested_settings" && field !== "stages");
   let againstRoot;
+  let targetMode;
   let format;
   for (let i = 0; i < args.length; i++) {
     const token = args[i];
     if (token === "--json" || token === "--markdown") {
       if (format) throw new UsageError("Choose one comparison output format");
       format = token;
-    } else if (token === "--against") {
+    } else if (token === "--against" || token === "--pair") {
+      if (targetMode && targetMode !== token) throw new UsageError("Choose either --pair or --against");
+      targetMode = token;
       const id = args[++i];
       if (!isValidRunId(id) || id.startsWith("-") || targets.includes(id) || targets.length >= 25) {
-        throw new UsageError("Use --against with up to 25 distinct run IDs");
+        throw new UsageError("Use " + token + " with up to 25 distinct run IDs");
       }
       targets.push(id);
     } else if (token === "--against-root") {
@@ -2422,19 +2427,24 @@ async function runCompareCommand(args, { asJson, outputRoot = DEFAULT_PATHS.outp
   }
 
   const batch = targets.length > 0;
-  if (ids.length !== (batch ? 1 : 2)) {
+  const paired = targetMode === "--pair";
+  if (paired && (ids.length || !againstRoot)) {
+    throw new UsageError("Use --pair with --against-root and no positional run IDs");
+  }
+  if (!paired && ids.length !== (batch ? 1 : 2)) {
     throw new UsageError("Usage: aas compare <reference> <run-id> or aas compare <reference> --against <run-id> ...");
   }
   if (!batch) targets.push(ids[1]);
   assertRunsDirectory(outputRoot);
   if (againstRoot !== undefined) assertRunsDirectory(againstRoot);
-  const reference = comparisonInput("left", ids[0], outputRoot);
+  const reference = paired ? null : comparisonInput("left", ids[0], outputRoot);
   const missingFields = summary => [...present].filter(field => {
     const value = summary?.[field];
     return value == null || (typeof value === "string" && !value.trim());
   });
   const comparisons = targets.map((id) => {
-    const result = compareSummaries(reference, comparisonInput("right", id, againstRoot ?? outputRoot));
+    const left = reference ?? comparisonInput("left", id, outputRoot);
+    const result = compareSummaries(left, comparisonInput("right", id, againstRoot ?? outputRoot));
     const changed = result.differences.map(({ field }) => field).filter((field) => required.has(field));
     const missing = { left: missingFields(result.left), right: missingFields(result.right) };
     return {
@@ -2448,13 +2458,15 @@ async function runCompareCommand(args, { asJson, outputRoot = DEFAULT_PATHS.outp
   });
   const ok = comparisons.every((item) => item.ok);
   if (asJson) {
-    const report = batch ? { ok, reference: ids[0], comparisons } : comparisons[0];
+    const report = paired ? { ok, paired: true, comparisons }
+      : batch ? { ok, reference: ids[0], comparisons } : comparisons[0];
     process.stdout.write(JSON.stringify(report, null, 2) + "\n");
   } else {
     const markdown = format === "--markdown";
     const renderer = markdown ? await import("./case-review.mjs") : null;
     for (const result of comparisons) {
       if (batch && !markdown) process.stdout.write(`case: ${result.run_id}\n`);
+      if (paired && markdown) process.stdout.write("## Pair " + renderer.markdownText(result.run_id) + "\n\n");
       if (markdown) process.stdout.write(renderer.renderComparisonMarkdown(result));
       else printComparison(result);
       if (required.size) {
