@@ -8,6 +8,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- List the cases in an ordered handoff and filter by the exact recorded policy ID.
+
 - Compare pages of restored cases across both stores and flag differences outside an explicit set of allowed changes.
 
 - Review saved cases over a UTC date range or by the attention reasons reported in insights.
