@@ -15,7 +15,7 @@ function measures(rows) {
   }));
 }
 
-export function analyzePage(page) {
+export function analyzePage(page, {includeActions = false} = {}) {
   const outcomes={}, domains={}, stages=Object.fromEntries(STAGES.map(s=>[s,{}])), modes={}, days={};
   const pins=new Map(COMPONENTS.map(c=>[c,new Set()]));
   const actions=new Map(), cohort={}, triage=[];
@@ -37,7 +37,7 @@ export function analyzePage(page) {
     if(day !== 'undated'){
       count(days,day); dated++;
     }
-    if(typeof row.action_id==='string' && row.action_id) {
+    if(typeof row.action_id==='string' && row.action_id.trim()) {
       if(!actions.has(row.action_id))actions.set(row.action_id,[]);
       actions.get(row.action_id).push(row.run_id);
     }
@@ -53,6 +53,7 @@ export function analyzePage(page) {
     measures:measures(page.cases),
     days_utc:Object.fromEntries(Object.entries(days).sort()), missing_canonical_timestamp:readable-dated,
     recorded_component_revision_counts:Object.fromEntries([...pins].map(([n,s])=>[n,s.size])),
+    ...(includeActions ? actionOutcomes(page, [...actions.values()]) : {}),
     repeated_action_id_groups:[...actions.values()].filter(g=>g.length>1),
     attention:[...missing,...triage], unreadable:page.unavailable,
     limitations:'One page of recorded metadata, not unique transactions, risk forecasts, authorization or independent receipt verification.'};
@@ -60,7 +61,10 @@ export function analyzePage(page) {
 
 function actionOutcomes(page, groups) {
   const byRun = new Map(page.cases.map(row => [row.run_id, row.outcome]));
-  return groups.map(ids => {
+  const summary = {distinct_ids:groups.length, outcomes:{}, divergent:[], incomplete:[],
+    missing_id:page.cases.filter(row => typeof row.action_id !== 'string' || !row.action_id.trim()).map(row => row.run_id)};
+  const repeated = [];
+  for (const ids of groups) {
     const outcomes = {}, unknown = [];
     for (const id of ids) {
       const outcome = byRun.get(id);
@@ -69,8 +73,11 @@ function actionOutcomes(page, groups) {
       } else unknown.push(id);
     }
     const status = Object.keys(outcomes).length > 1 ? 'divergent' : unknown.length ? 'incomplete' : 'consistent';
-    return {reference: ids[0], status, outcomes, unknown};
-  });
+    if (status === 'consistent') count(summary.outcomes, Object.keys(outcomes)[0]);
+    else summary[status].push(ids[0]);
+    if (ids.length > 1) repeated.push({reference:ids[0], status, outcomes, unknown});
+  }
+  return {action_outcomes:repeated, action_summary:summary};
 }
 
 function compareDays(rows, dates) {
@@ -145,10 +152,7 @@ export function runInsights(args, outputRoot) {
   }
   if (domain && !caps.length) throw new UsageError('--rate-domain requires --max-rate.');
   const page=listCasePage({outputRoot,...opt}, pages);
-  const report=analyzePage(page);
-  if (seen.has('--action-outcomes')) {
-    report.action_outcomes = actionOutcomes(page, report.repeated_action_id_groups);
-  }
+  const report=analyzePage(page, {includeActions:seen.has('--action-outcomes')});
   if(seen.has('--by-domain')) {
     const groups = Object.keys(report.results.domains).map(key =>
       [key, page.cases.filter(row => domainOf(row) === key)]);
@@ -173,16 +177,23 @@ export function runInsights(args, outputRoot) {
   const decisions = [];
   if (caps.length) {
     const selected = report.day_comparison?.later;
-    const population = domain
-      ? measures(page.cases.filter(row => domainOf(row) === domain &&
-          (!selected || utcDay(row.created_at) === selected.day)))
-      : selected?.measures ?? report.measures;
+    const population = page.cases.filter(row => (!domain || domainOf(row) === domain) &&
+      (!selected || utcDay(row.created_at) === selected.day));
     for (const cap of caps) {
-      const observed = population[cap.measure];
-      // Compare counts in basis points before rounding any displayed percentage.
-      const exceeded = observed.numerator * 10000 > Math.round(cap.limit_percent * 100) * observed.denominator;
-      const decision = !observed.denominator ? 'no-data' : exceeded ? 'exceeded' : 'within';
-      decisions.push({...cap, domain, scope: selected?.day ?? 'window', observed, decision});
+      const counted_run_ids = [], excluded_run_ids = [];
+      for (const row of population) {
+        const value = CASE_MEASURES[cap.measure](row);
+        if (value === true) counted_run_ids.push(row.run_id);
+        else if (value === null) excluded_run_ids.push(row.run_id);
+      }
+      const observed = rate(counted_run_ids.length, population.length - excluded_run_ids.length);
+      // Use the exact ceiling in basis points at this fixed denominator.
+      const maximum_count = observed.denominator
+        ? Math.floor(Math.round(cap.limit_percent * 100) * observed.denominator / 10000) : null;
+      const excess_count = maximum_count === null ? null : Math.max(0, observed.numerator - maximum_count);
+      const decision = excess_count === null ? 'no-data' : excess_count ? 'exceeded' : 'within';
+      decisions.push({...cap, domain, scope: selected?.day ?? 'window', observed, decision,
+        maximum_count, excess_count, counted_run_ids, excluded_run_ids});
     }
     if (decisions.length === 1) report.max_rate = decisions[0];
     else report.max_rates = decisions;
@@ -208,6 +219,8 @@ export function runInsights(args, outputRoot) {
       const {scope, observed, decision} = cap;
       console.log((domain ? domain + ' ' : '') + scope + ' ' + cap.measure + ' ' + observed.numerator + '/' + observed.denominator
         + ' maximum ' + cap.limit_percent + '%: ' + decision);
+      console.log('  Excess count: '+(cap.excess_count ?? 'n/a')+' (allowed '+(cap.maximum_count ?? 'n/a')+')');
+      console.log('  Counted: '+JSON.stringify(cap.counted_run_ids)+' excluded: '+JSON.stringify(cap.excluded_run_ids));
     }
     for(const [domain,stats] of Object.entries(report.measures_by_domain ?? {})) {
       for(const [name,value] of Object.entries(stats)) console.log(domain+' '+name+': '+value.numerator+'/'+value.denominator);
@@ -220,6 +233,7 @@ export function runInsights(args, outputRoot) {
     console.log('UTC days: '+JSON.stringify(report.days_utc)+'; undated: '+report.missing_canonical_timestamp);
     console.log('Recorded component revision counts: '+JSON.stringify(report.recorded_component_revision_counts));
     console.log('Repeated action ID groups: '+JSON.stringify(report.repeated_action_id_groups));
+    if (report.action_summary) console.log('Distinct action IDs: '+JSON.stringify(report.action_summary));
     for (const group of report.action_outcomes ?? []) {
       console.log('Action from '+group.reference+' ('+group.status+'): '+JSON.stringify(group.outcomes)+' unknown='+JSON.stringify(group.unknown));
     }

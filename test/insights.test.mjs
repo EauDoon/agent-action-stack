@@ -522,3 +522,40 @@ test('exact policy filter differs from substring search on similar cohorts', t =
     assert.equal(run('--policy-id',...args).status,2);
   }
 });
+
+test('distinct recorded action counts reconcile retries and incomplete singletons across pages', t => {
+  const root = mkdtempSync(join(tmpdir(), 'aas-distinct-'));
+  t.after(() => rmSync(root, {recursive:true, force:true}));
+  for (const [id,action,outcome] of [['a','A','settled'],['b','a','compensated'],['c','A','settled'],
+    ['d','x','disputed'],['e','x','settled'],['f','y',null],['g',' ',null],['h','A','settled']]) {
+    writeCase(root, id);
+    const file = join(root, 'runs', id, 'report.json');
+    const report = JSON.parse(readFileSync(file));
+    Object.assign(report.stages.act,{action_id:action,outcome});
+    writeFileSync(file, JSON.stringify(report));
+  }
+  const args = [cli,'insights','--root',root,'--limit','2','--pages','4','--action-outcomes'];
+  const report = JSON.parse(spawnSync(process.execPath,[...args,'--json']).stdout);
+  assert.deepEqual(report.action_summary, {distinct_ids:4,outcomes:{settled:1,compensated:1},
+    divergent:['e'],incomplete:['f'],missing_id:['g']});
+  assert.equal(report.results.outcomes.settled,4);
+  assert.equal(report.action_outcomes.length,2);
+  assert.match(spawnSync(process.execPath,args,{encoding:'utf8'}).stdout,/Distinct action IDs/);
+});
+
+test('rate diagnostics use exact allowed counts and identify only the measured rows', t => {
+  const root = mkdtempSync(join(tmpdir(), 'aas-count-'));
+  t.after(() => rmSync(root, {recursive:true, force:true}));
+  for (const [id,exit_code] of [['a',0],['b',1],['c',1],['d',null],['e',1]]) {
+    writeCase(root, id, {exit_code,created_at:id === 'e' ? '2026-01-01T01:00:00.000Z' : '2026-01-02T01:00:00.000Z'});
+  }
+  const run = (limit,day='02') => JSON.parse(spawnSync(process.execPath, [cli,'insights','--root',root,'--json',
+    '--compare-days','2026-01-01','2026-01-'+day,'--max-rate','nonzero_exit',limit]).stdout).max_rate;
+  const cap = run('66.66');
+  assert.deepEqual(cap.counted_run_ids,['c','b']);
+  assert.deepEqual(cap.excluded_run_ids,['d']);
+  assert.equal(cap.maximum_count,1);
+  assert.equal(cap.excess_count,1);
+  assert.equal(run('66.67').excess_count,0);
+  assert.equal(run('100','03').excess_count,null);
+});
