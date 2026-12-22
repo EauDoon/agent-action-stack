@@ -21,6 +21,43 @@ function writeCase(root, id, overrides = {}) {
   }
 }
 
+test('pool UTC periods and check one revision without changing the scan', t => {
+  const root = mkdtempSync(join(tmpdir(), 'aas-periods-'));
+  t.after(() => rmSync(root, {recursive:true, force:true}));
+  const pin = 'b'.repeat(40);
+  for (let i = 0; i < 12; i++) {
+    const id = 'run-' + String(i).padStart(2, '0');
+    const day = i === 0 ? 1 : i < 10 ? 2 : i - 7;
+    writeCase(root, id, {exit_code:Number(i === 0 || i === 10), created_at:'2026-02-0'+day+'T03:00:00.000Z'});
+    const file = join(root, 'runs', id, 'report.json');
+    const report = JSON.parse(readFileSync(file));
+    report.component_provenance = [{name:'mandatebound',commit:i === 10 ? pin : 'a'.repeat(40)}];
+    writeFileSync(file, JSON.stringify(report));
+  }
+  const run = (...args) => spawnSync(process.execPath,
+    [cli, 'insights', '--root', root, '--json', ...args], {encoding:'utf8'});
+  const cap = ['--max-rate','nonzero_exit','50'];
+  const ranges = ['--compare-periods','2026-02-01','2026-02-02','2026-02-03','2026-02-04'];
+  const pooled = run(...ranges, ...cap, '--by-domain');
+  assert.equal(pooled.status, 0);
+  const data = JSON.parse(pooled.stdout);
+  assert.equal(data.day_comparison.earlier.measures.nonzero_exit.percent, 10);
+  assert.equal(data.day_comparison.change_points.nonzero_exit, 40);
+  assert.equal(data.max_rate.observed.denominator, 2);
+  const selected = run(...ranges, ...cap, '--rate-revision', 'mandatebound', pin.toUpperCase());
+  assert.equal(selected.status, 1);
+  const scoped = JSON.parse(selected.stdout);
+  assert.deepEqual(scoped.max_rate.counted_run_ids, ['run-10']);
+  assert.equal(scoped.max_rate.observed.denominator, 1);
+  assert.deepEqual(scoped.coverage, data.coverage);
+  const absent = run(...cap, '--rate-revision','mandatebound','f'.repeat(40));
+  assert.equal(absent.status, 1);
+  assert.equal(JSON.parse(absent.stdout).max_rate.decision, 'no-data');
+  assert.equal(run('--rate-revision','mandatebound',pin).status, 2);
+  assert.equal(run(...ranges,'--compare-days',...ranges.slice(1,3)).status, 2);
+  assert.equal(run(...ranges.slice(0,3), '2026-02-02', '2026-02-05').status, 2);
+});
+
 test('apply a rate ceiling to a single domain within the selected window and day', t => {
   const root = mkdtempSync(join(tmpdir(), 'aas-rate-domain-'));
   t.after(() => rmSync(root, {recursive:true, force:true}));

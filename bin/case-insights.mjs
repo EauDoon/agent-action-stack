@@ -80,10 +80,19 @@ function actionOutcomes(page, groups) {
   return {action_outcomes:repeated, action_summary:summary};
 }
 
+function inPeriod(row, [start, end]) {
+  const day = utcDay(row.created_at);
+  return day !== 'undated' && day >= start && day <= end;
+}
+
+const periodLabel = period => period.day ?? period.start + '..' + period.end;
+
 function compareDays(rows, dates) {
-  const [earlier, later] = dates.map(day => {
-    const selected = rows.filter(row => utcDay(row.created_at) === day);
-    return {day, readable: selected.length, measures: measures(selected)};
+  const [earlier, later] = dates.map(bounds => {
+    const [start, end] = bounds;
+    const selected = rows.filter(row => inPeriod(row, bounds));
+    const period = start === end ? {day:start} : {start, end};
+    return {...period, readable: selected.length, measures: measures(selected)};
   });
   const change_points = {};
   for (const name of Object.keys(CASE_MEASURES)) {
@@ -108,18 +117,29 @@ export function runInsights(args, outputRoot) {
   let clean=false;
   let pages=1;
   const caps = [];
-  let component, dates, domain;
+  let component, dates, domain, revision;
   for(let i=0;i<args.length;i++){
     const k=args[i];
     if(seen.has(k) && k !== '--max-rate')throw new UsageError('Repeated insights option');
     seen.add(k);
     if(k==='--json' || k==='--by-domain' || k==='--action-outcomes') continue;
-    if (k === '--compare-days') {
-      dates = [args[++i], args[++i]];
-      if (dates.some(day => !day || day === 'undated' || utcDay(day + 'T00:00:00.000Z') !== day)
-          || dates[0] >= dates[1]) {
-        throw new UsageError('Use --compare-days with two different UTC dates (YYYY-MM-DD), earlier first.');
+    if (k === '--compare-days' || k === '--compare-periods') {
+      if (dates) throw new UsageError('Choose one UTC comparison.');
+      const start = args[++i], end = k === '--compare-days' ? start : args[++i];
+      const next = args[++i], last = k === '--compare-days' ? next : args[++i];
+      if ([start, end, next, last].some(day => !day || day === 'undated' || utcDay(day + 'T00:00:00.000Z') !== day)
+          || start > end || end >= next || next > last) {
+        throw new UsageError('Use ordered, non-overlapping UTC dates (YYYY-MM-DD), earlier period first.');
       }
+      dates = [[start, end], [next, last]];
+      continue;
+    }
+    if (k === '--rate-revision') {
+      const name = args[++i], commit = args[++i];
+      if (!COMPONENTS.includes(name) || !/^[a-fA-F0-9]{40}$/.test(commit ?? '')) {
+        throw new UsageError('Use --rate-revision with a known component and full commit.');
+      }
+      revision = {component:name, commit:commit.toLowerCase()};
       continue;
     }
     if (k === '--rate-domain') {
@@ -141,7 +161,7 @@ export function runInsights(args, outputRoot) {
       continue;
     }
     if(k==='--require-readable'){clean=true;continue;}
-    if(!['--before','--limit','--pages'].includes(k) || i+1===args.length) throw new UsageError('Usage: aas insights [--before id] [--limit 1..50] [--pages 1..10] [--compare-days earlier later] [--max-rate measure percent] [--action-outcomes] [--by-domain] [--by-revision component] [--require-readable] [--json]');
+    if(!['--before','--limit','--pages'].includes(k) || i+1===args.length) throw new UsageError('Usage: aas insights [--before id] [--limit 1..50] [--pages 1..10] [--compare-days earlier later | --compare-periods start end start end] [--rate-revision component sha] [--max-rate measure percent] [--action-outcomes] [--by-domain] [--by-revision component] [--require-readable] [--json]');
     const v=args[++i];
     if(k==='--before'){ if(!isValidRunId(v)||v.length>255)throw new UsageError('Invalid cursor'); opt.before=v;}
     if(k==='--limit'){ if(!/^[1-9]\d?$/.test(v)||Number(v)>50)throw new UsageError('Invalid limit'); opt.limit=Number(v);}
@@ -150,6 +170,7 @@ export function runInsights(args, outputRoot) {
       pages=Number(v);
     }
   }
+  if (revision && !caps.length) throw new UsageError('--rate-revision requires --max-rate.');
   if (domain && !caps.length) throw new UsageError('--rate-domain requires --max-rate.');
   const page=listCasePage({outputRoot,...opt}, pages);
   const report=analyzePage(page, {includeActions:seen.has('--action-outcomes')});
@@ -178,7 +199,8 @@ export function runInsights(args, outputRoot) {
   if (caps.length) {
     const selected = report.day_comparison?.later;
     const population = page.cases.filter(row => (!domain || domainOf(row) === domain) &&
-      (!selected || utcDay(row.created_at) === selected.day));
+      (!revision || revisionOf(row, revision.component) === revision.commit) &&
+      (!selected || inPeriod(row, dates[1])));
     for (const cap of caps) {
       const counted_run_ids = [], excluded_run_ids = [];
       for (const row of population) {
@@ -192,7 +214,8 @@ export function runInsights(args, outputRoot) {
         ? Math.floor(Math.round(cap.limit_percent * 100) * observed.denominator / 10000) : null;
       const excess_count = maximum_count === null ? null : Math.max(0, observed.numerator - maximum_count);
       const decision = excess_count === null ? 'no-data' : excess_count ? 'exceeded' : 'within';
-      decisions.push({...cap, domain, scope: selected?.day ?? 'window', observed, decision,
+      decisions.push({...cap, domain, ...(revision && {revision}),
+        scope: selected ? periodLabel(selected) : 'window', observed, decision,
         maximum_count, excess_count, counted_run_ids, excluded_run_ids});
     }
     if (decisions.length === 1) report.max_rate = decisions[0];
@@ -208,7 +231,7 @@ export function runInsights(args, outputRoot) {
     const comparisons = report.day_comparison
       ? [['', report.day_comparison], ...Object.entries(report.day_comparisons_by_domain ?? {})] : [];
     for (const [label, {earlier, later, change_points}] of comparisons) {
-      console.log((label ? label + ' ' : '') + 'UTC comparison: ' + earlier.day + ' to ' + later.day);
+      console.log((label ? label + ' ' : '') + 'UTC comparison: ' + periodLabel(earlier) + ' to ' + periodLabel(later));
       for (const [name, points] of Object.entries(change_points)) {
         const a = earlier.measures[name], b = later.measures[name];
         console.log(name + ': ' + a.numerator + '/' + a.denominator + ' to ' + b.numerator + '/' + b.denominator
@@ -217,6 +240,7 @@ export function runInsights(args, outputRoot) {
     }
     for (const cap of decisions) {
       const {scope, observed, decision} = cap;
+      if (revision) console.log('Rate revision: ' + revision.component + ' ' + revision.commit);
       console.log((domain ? domain + ' ' : '') + scope + ' ' + cap.measure + ' ' + observed.numerator + '/' + observed.denominator
         + ' maximum ' + cap.limit_percent + '%: ' + decision);
       console.log('  Excess count: '+(cap.excess_count ?? 'n/a')+' (allowed '+(cap.maximum_count ?? 'n/a')+')');
