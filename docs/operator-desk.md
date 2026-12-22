@@ -47,6 +47,16 @@ that cancel out in the overall figures. Look in `day_comparisons_by_domain`
 for the counts and percentage-point changes alongside the overall comparison.
 A missing denominator on either day yields a null change for that measure.
 
+Use `--compare-periods 2026-02-01 2026-02-07 2026-02-08 2026-02-14` to
+compare two inclusive, disjoint UTC windows within the scanned pages. Each
+period pools eligible counts before division. A rate limit applies to the
+second period. Undated cases stay outside the comparison.
+
+Use `--rate-revision mandatebound FULL_COMMIT` with `--max-rate` to check
+only cases with that unambiguous recorded revision. The filter intersects
+the selected rate domain and later period. It leaves page coverage, overall
+rates and the cursor intact. Missing eligible cases give exit 1.
+
 For a limit on one domain, run `aas insights --by-domain --max-rate nonzero_exit 10 --rate-domain refund`. One failed refund out of one exceeds 10% even alongside nine successful inventory cases. The other choices are `inventory` and `unknown`. Only the limit uses this filter, including on the later day of a comparison. The overall rates, cursor and readability coverage still describe the original window. A domain without eligible cases returns `no-data` and exits 1.
 
 To compare rates by recorded component commit, use the same history window for both commands.

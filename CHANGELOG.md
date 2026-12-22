@@ -8,6 +8,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Compare saved cases over two UTC periods and check rate ceilings for one recorded component revision.
+
 - Count outcomes by distinct recorded action ID and trace rate limits to the counted and excluded runs.
 
 - List the cases in an ordered handoff and filter by the exact recorded policy ID.
