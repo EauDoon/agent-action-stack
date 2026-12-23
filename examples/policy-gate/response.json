@@ -1,0 +1,7 @@
+{
+  "action": "send_email",
+  "recipient": { "type": "customer" },
+  "reason": "Confirm the replacement date",
+  "contains_payment_details": false,
+  "open_questions": ["Which warehouse ships the replacement?"]
+}

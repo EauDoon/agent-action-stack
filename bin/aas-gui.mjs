@@ -786,6 +786,9 @@ runButton.addEventListener('click',async()=>{
     : 'Run '+runId+' finished: '+(typeof runBody.report?.flow==='string'?runBody.report.flow:'flow unavailable');
   output.textContent=JSON.stringify(runBody.report ?? runBody,null,2);
   try { summary.innerHTML=summaryModel(runBody.report ?? {}); } catch(error) { summary.innerHTML='<p class="error">Summary unavailable.</p>'; }
+  // Run stack sits below a long form, so bring the result into view when its heading is not.
+  const place=summary.getBoundingClientRect?.().top;
+  if(place<0||place>globalThis.innerHeight*0.7) summary.scrollIntoView({block:'start'});
   let bundle;
   try {
     const bundleResponse=await fetch('/api/bundle/'+encodeURIComponent(runId));

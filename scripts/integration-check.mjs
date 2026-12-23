@@ -288,6 +288,11 @@ function checkPolicyFile() {
       const digest = `sha256:${createHash("sha256").update(readFileSync(strict)).digest("hex")}`;
       check(report.requested_options?.policy_file?.digest === digest, "policy file: digest not recorded");
     }
+    // docs/policy-gate.md quotes this result.
+    const example = run(process.execPath, ["./bin/aas.mjs", "demo", "--response-file", "examples/policy-gate/response.json",
+      "--policy-file", "examples/policy-gate/policy.json", "--require-pass"]);
+    check(example.status === 1 && example.stdout.includes("decide_failed_rules: nothing-unresolved\n"),
+      `policy gate example: exit ${example.status}, ${example.stdout.slice(-300)}`);
     check(run(process.execPath, [...args, "--require-pass"]).status === 1, "policy file: --require-pass did not fail a refusal");
     check(run(process.execPath, ["./bin/aas.mjs", "demo", "--require-pass", "--json"]).status === 0, "--require-pass failed a passing run");
 

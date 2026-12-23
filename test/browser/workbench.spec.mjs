@@ -542,6 +542,8 @@ test("history rows open and compare cases, and the tabs work from the keyboard a
   await page.goto("/");
   await runStack(page, { fault: "duplicate", prove: "rail" });
   await runStack(page, { response: "fail" });
+  // The result starts below the form at this width, so a finished run shows it.
+  await expect(page.locator("#summary .verdict h2")).toBeInViewport();
   await page.locator("#tab-run").focus();
   await page.keyboard.press("ArrowRight");
   await expect(page.locator("#tab-cases")).toBeFocused();

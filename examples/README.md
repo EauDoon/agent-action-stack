@@ -24,6 +24,11 @@ The options are passed to `node` directly: forwarding them through
 `npm run ... -- --flag value` is unreliable on the Windows shell, which is
 why CI invokes the script the same way.
 
+## policy-gate
+
+A response and a policy to gate it with `aas demo --response-file` and
+`--policy-file`. See [docs/policy-gate.md](../docs/policy-gate.md).
+
 ## review-handoff.mjs
 
 One journey across both synthetic domains (`--domain refund|inventory`):

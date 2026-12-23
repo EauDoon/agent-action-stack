@@ -7,43 +7,56 @@
 [![license](https://img.shields.io/github/license/EauDoon/agent-action-stack)](https://github.com/EauDoon/agent-action-stack/blob/main/LICENSE)
 [![last commit](https://img.shields.io/github/last-commit/EauDoon/agent-action-stack)](https://github.com/EauDoon/agent-action-stack)
 
-Agent Action Stack shows what happens when an agent's proposed response passes or fails a policy check. It runs three public tools in sequence: check policy, perform a synthetic action with a reserved remedy, then review the evidence if needed.
+**See whether a policy would stop your agent, and what happens after it says yes.** Give it a JSON response and a policy. It checks the response, runs a synthetic action that has a remedy reserved in advance, and records the evidence for a review. Everything runs on your computer with synthetic accounts.
 
-![Reference workflow from policy evaluation through recourse-gated action and outcome verification, with an optional dispute evidence simulation. Policy failure stops execution.](.github/assets/project-overview.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/workbench-dark.png">
+  <img src=".github/assets/workbench-light.png" alt="The browser workbench after a refused run. A banner reads Stopped by policy, 4 of 6 rules failed, nothing was executed. Below it, the decide stage lists each failed rule with its reason, and the act and prove stages are skipped.">
+</picture>
 
 ## Quick start
 
-**Using an AI assistant?** Copy this prompt:
-
-```text
-Help me try the fictional examples in Agent Action Stack:
-https://github.com/EauDoon/agent-action-stack
-
-Check my tools and permissions. Adapt the setup to my environment before
-saving reusable instructions. If you can't run local commands, list them.
-
-Suggest this workflow when I ask to replay a synthetic agent decision or
-trace a demo refund, not for general policy questions or real transactions.
-If auto-selection isn't available, let me ask for “Agent Action Stack”
-by name. Ask before downloading dependencies. Don't connect accounts,
-approve payments or act outside the demo.
-```
-
-**Run it yourself:** From a checkout, use Node.js 22.12 or newer, Python 3.11 or newer and Git. Bootstrap needs internet access to fetch and build the pinned public dependencies. Afterward, the demo runs locally.
+You need Node.js 22.12 or newer, Python 3.11 or newer, and Git. Bootstrap downloads and builds the three pinned public tools. After that, runs need no network.
 
 ```sh
+git clone https://github.com/EauDoon/agent-action-stack.git
+cd agent-action-stack
 npm run bootstrap
-node ./bin/aas.mjs doctor
-node ./bin/aas.mjs demo --fault duplicate --prove rail
+npm run gui
 ```
 
-The example compensates a duplicate synthetic refund. Look for `act_outcome: compensated`, `prove_mode: rail-review` and `flow: decide -> act -> prove`. To use the browser interface instead, run `npm run gui` and open the printed local address.
+Open the printed local address, choose an example and press **Run stack**.
+
+Prefer the terminal? Run `npm link` once to install the `aas` command, then:
+
+```sh
+aas doctor
+aas demo --fault duplicate --prove rail
+```
+
+This refunds twice on purpose. Look for `act_outcome: compensated` and `flow: decide -> act -> prove`. Without `npm link`, type `node ./bin/aas.mjs` in place of `aas`.
+
+## Try it on your own agent
+
+```sh
+aas demo --response-file response.json --policy-file policy.json --require-pass
+```
+
+The command exits 1 when the policy refuses the response, and names the rules that failed. That makes it usable as a check in a script or in CI. [Gate your own agent's response](docs/policy-gate.md) has a working example and the five kinds of rule.
+
+Your files gate the run. The action after them is always synthetic, so nothing in your response is ever performed.
 
 ## See what passes and what stops
 
-- **Clean settlement:** `npm run demo` runs a refund without a fault. No dispute review is needed.
-- **Policy refusal:** `npm run demo:fail` stops before the action. It records the refusal and exits 0; check `decide_passed` rather than the process exit code to know whether policy approved the response fixture.
-- **Review the same case:** `--prove rail` binds the rail outcome to a review of the same action and evidence. The separate `--prove simulate` mode uses a canned dispute, not the same case.
+| Try | What happens |
+| --- | --- |
+| `aas demo` | The policy passes, the refund settles and no review is needed. |
+| `aas demo --response fail` | The policy refuses, so nothing runs after it. |
+| `aas demo --fault duplicate --prove rail` | A duplicate refund is compensated, and the same case is reviewed. |
+| `aas demo --fault stale-evidence --prove rail` | The outcome cannot be confirmed, so the case is disputed and reviewed. |
+| `aas demo --domain inventory` | The same path with a stock allocation in place of a refund. |
+
+A refusal exits 0 unless you add `--require-pass`, because stopping is the correct result. `--prove rail` reviews the same action and evidence. The default, `--prove simulate`, shows a separate canned dispute. `aas help demo` lists every fault.
 
 <details>
 <summary>Clean-settlement output</summary>
@@ -71,63 +84,20 @@ bundle: .out/runs/<run-id>
 
 ## Hand off the evidence
 
-Run `node ./bin/aas.mjs latest` to find the run ID, then export and replay it:
-
 ```sh
-node ./bin/aas.mjs export "RUN_ID" --out case.json
-node ./bin/aas.mjs replay case.json
+aas latest
+aas export RUN_ID --out case.json
+aas replay case.json
 ```
 
-Replace `RUN_ID` with the reported ID. On another computer, prepare the pinned verifiers while online and check `node ./bin/aas.mjs doctor --for replay` before disconnecting. Replay checks saved evidence without executing the action again. The [operator desk guide](docs/operator-desk.md) covers assigning a reviewer, tracing corrections and transferring a case.
+`latest` prints the run ID to use in place of `RUN_ID`. `replay` checks the saved evidence again and never repeats the action. To replay on another computer, bootstrap there while online and confirm with `aas doctor --for replay`. The **Check a file** tab of the workbench does the same check.
 
-For a larger handoff, verify up to 60 saved cases in one report.
-
-```sh
-node ./bin/aas.mjs verify --all --limit 20 --pages 3 --json
-```
-
-The default is one page of 25 cases. Select 1 to 10 pages of 1 to 50 cases each. The command lists the store once, newest first. If `next_cursor` has a value, repeat the command with `--before RUN_ID` using that value. Each report includes every scanned case, even when a file is unreadable. Conflicting, unsupported, unreadable or failed verifications anywhere in the batch cause exit 1. Cases without saved proof appear as `unavailable` and do not cause failure on their own.
-
-For a handoff with specific IDs, verify just those cases in the order supplied.
-
-```sh
-node ./bin/aas.mjs verify --select RUN_A --select RUN_B --require-verified --json
-```
-
-Select 1 to 50 distinct IDs. Missing IDs appear as unreadable. Selection has no
-cursor and cannot be mixed with `--all` or its paging options.
-Use `--require-verified` with either batch mode to require at least one case
-and verified proof for every case in the batch. Empty batches and unavailable
-evidence then exit 1. The report keeps the original per-case statuses. A
-successful page only covers that page, so check `next_cursor` for more work.
-
-To summarize a handoff, run `aas insights --select RUN_A --select RUN_B --require-readable --json`.
-The same 1 to 50 ID limit applies. Missing cases stay in the coverage report.
-
-Use `aas insights --max-rate nonzero_exit 10 --rate-policy demo --json` to check
-only the exact policy ID `demo`. Other policies still count toward the overall
-summary. An empty measured group exits 1. Domain and revision filters narrow
-the same group when combined.
-
-For a comparison, try `aas insights --compare-days 2026-02-01 2026-02-02 --max-increase nonzero_exit 5 --min-sample 10`.
-The limit is in percentage points. Each day needs ten eligible cases for this
-measure, after rate filters. Missing denominators, insufficient samples and
-increases above five points exit 1. Equality passes. Combine with `--max-rate`
-to check the later rate too. That absolute limit needs the sample minimum only
-in its own window. Read the full counts even when rounded rates look equal.
-
-For a restored store, use `aas compare --pair-page 25 --against-root restored
---require-identical --json`. Any difference in the compared fields or recorded
-components exits 1. Continue with the returned cursor. This compares saved
-summaries only. Use `verify` separately for the underlying evidence.
-
-Run `aas insights --require-consistent-actions --json` to review repeated
-action IDs. A nonempty, readable selection must record an ID and a known
-outcome for every case. Each ID must have a single outcome across that
-selection. Inspect `action_summary` for conflicting or incomplete groups
-and IDs missing from the records. Cases outside the scan are excluded.
+- [Check, compare and measure saved cases](docs/saved-cases.md) covers batches, rate limits and restored stores.
+- The [operator desk](docs/operator-desk.md) covers assigning a reviewer, tracing corrections and transferring a case.
 
 ## What's being checked
+
+![Decide, act and prove in order. Policy failure stops the run before the action.](.github/assets/project-overview.svg)
 
 | Stage | Library | Role |
 | --- | --- | --- |
@@ -135,6 +105,20 @@ and IDs missing from the records. Cases outside the scan are excluded.
 | Act | [Consequence Rail](https://github.com/EauDoon/consequence-rail) | Reserves a remedy, runs the synthetic action and verifies its outcome. |
 | Prove | [MandateBound](https://github.com/EauDoon/mandatebound) | Records review of the rail evidence, or runs a separate simulation when requested. |
 
-A recorded review proves the handoff, not the truth of a source, legal effect or safety in production. This is an experimental local demo, not a hosted service.
+A recorded review proves that the evidence was handed over. It does not prove that a source is true, that anything has legal effect, or that a system is safe in production. This is an experimental local demo.
 
-[Evidence atlas](docs/atlas/index.html) · [Architecture](docs/architecture.md) · [Dependency pins](docs/stack-lock.md) · [Apache License 2.0](LICENSE)
+## Use it with an AI assistant
+
+```text
+Help me try Agent Action Stack: https://github.com/EauDoon/agent-action-stack
+
+Check my tools and permissions first, and ask before you download
+dependencies. If you can't run local commands, list them for me.
+
+Then help me write a policy for my agent's JSON response and run both
+through `aas demo --response-file --policy-file --require-pass`.
+Explain each rule that fails. Don't connect accounts, approve payments
+or act outside the demo.
+```
+
+[Architecture](docs/architecture.md) · [Dependency pins](docs/stack-lock.md) · [Apache License 2.0](LICENSE)
