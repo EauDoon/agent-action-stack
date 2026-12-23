@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFil
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { demoFaults, faultOptions, stageDetailsModel, validatedRunSettings, scenarioPreset, filterHistory, bindingsModel, compareModel, createGuiServer, historyModel, renderPage, replayHttpStatus, replayResultModel, startGui, summaryModel } from "../bin/aas-gui.mjs";
+import { demoFaults, faultOptions, stageDetailsModel, validatedRunSettings, scenarioPreset, filterHistory, bindingsModel, compareModel, createGuiServer, historyModel, renderPage, replayHttpStatus, replayResultModel, runVerdict, startGui, summaryModel } from "../bin/aas-gui.mjs";
 import { compareRuns, DEMO_FAULTS_BY_DOMAIN, exportRunBundle, runDemo, selectPython } from "../bin/aas.mjs";
 
 const provenance = [
@@ -177,8 +177,8 @@ test("GUI run accepts a rail prove mode and rejects unknown modes", async () => 
 test("GUI page exposes a prove-mode selector defaulting to simulation", () => {
   const page = renderPage();
   assert.match(page, /<select id="prove">/);
-  assert.match(page, /<option value="simulate">separate canned simulation<\/option>/);
-  assert.match(page, /<option value="rail">same-case rail review<\/option>/);
+  assert.match(page, /<option value="simulate">canned simulation<\/option>/);
+  assert.match(page, /<option value="rail">same-case review<\/option>/);
   assert.match(page, /id="summary"/);
   assert.match(page, /id="bindings"/);
 });
@@ -192,9 +192,9 @@ test("summary model narrates status, gating reasons, and review results", () => 
       prove: { status: "skipped", reason: "policy_failed" },
     },
   });
-  assert.match(refused, /decide: failed/);
-  assert.match(refused, /act: skipped \(policy refused\)/);
-  assert.match(refused, /error: blocked/);
+  assert.match(visibleText(refused), /decide: failed/);
+  assert.match(visibleText(refused), /act: skipped \(policy refused\)/);
+  assert.match(visibleText(refused), /error: blocked/);
 
   const settled = summaryModel({
     flow: "decide -> act",
@@ -204,8 +204,8 @@ test("summary model narrates status, gating reasons, and review results", () => 
       prove: { status: "skipped", reason: "no_dispute" },
     },
   });
-  assert.match(settled, /act: passed — outcome settled, state CLOSED, fault none, action act_1/);
-  assert.match(settled, /prove: skipped \(settled and no dispute requested\)/);
+  assert.match(visibleText(settled), /act: passed .*outcome: settled state: CLOSED fault: none action: act_1 /);
+  assert.match(visibleText(settled), /prove: skipped \(settled and no dispute requested\)/);
 
   const rail = summaryModel({
     flow: "decide -> act -> prove",
@@ -215,9 +215,9 @@ test("summary model narrates status, gating reasons, and review results", () => 
       prove: { status: "passed", mode: "rail-review", triggered_by: "act_outcome=compensated", ok: true, review_verdict: "recorded", review_id: "review-abc" },
     },
   });
-  assert.match(rail, /mode rail-review/);
-  assert.match(rail, /review recorded/);
-  assert.match(rail, /review review-abc/);
+  assert.match(visibleText(rail), /mode: rail-review/);
+  assert.match(visibleText(rail), /review: recorded/);
+  assert.match(visibleText(rail), /review id: review-abc/);
 
   const actErrored = summaryModel({
     flow: "decide -> act error",
@@ -227,7 +227,7 @@ test("summary model narrates status, gating reasons, and review results", () => 
       prove: { status: "skipped", reason: "act_error" },
     },
   });
-  assert.match(actErrored, /prove: skipped \(act errored\)/);
+  assert.match(visibleText(actErrored), /prove: skipped \(act errored\)/);
 
   const actFailed = summaryModel({
     flow: "decide -> act -> stop (act failed)",
@@ -237,7 +237,7 @@ test("summary model narrates status, gating reasons, and review results", () => 
       prove: { status: "skipped", reason: "act_failed" },
     },
   });
-  assert.match(actFailed, /prove: skipped \(act failed\)/);
+  assert.match(visibleText(actFailed), /prove: skipped \(act failed\)/);
   assert.doesNotMatch(actFailed, /act_failed/);
 });
 
@@ -279,15 +279,15 @@ test("bindings model shows identity, recomputed digest, provenance, and limits",
       },
     },
   };
-  const html = await bindingsModel(bundle);
+  const html = visibleText(await bindingsModel(bundle));
   assert.match(html, /Bindings for run run-bind-1/);
   assert.match(html, /action: act_bind_1/);
-  assert.match(html, new RegExp(`evidence digest: ${digest} — recomputed match`));
-  assert.match(html, /consequence-rail abc123 \(detached clean\)/);
+  assert.match(html, new RegExp(`evidence digest: ${digest} \\(recomputed match\\)`));
+  assert.match(html, /consequence-rail: abc123 \(detached clean\)/);
   assert.match(html, /review verdict: recorded/);
   assert.match(html, /binding only, not signature verification/);
   assert.match(html, /source truth: unknown; legal effect: not determined/);
-  assert.match(html, /proves the handoff, not the rail's claims/);
+  assert.match(html, /proves the handoff, not the rail&#39;s claims/);
 });
 
 test("bindings model marks simulation mode and missing bundles honestly", async () => {
@@ -301,7 +301,7 @@ test("bindings model marks simulation mode and missing bundles honestly", async 
     report: { run_id: "run-missing-1", component_provenance: [] },
     stages: { act: { action_id: "act_missing_1" } },
   });
-  assert.match(missing, /rail bundle: not persisted for this run/);
+  assert.match(visibleText(missing), /rail bundle: not persisted for this run/);
 });
 
 test("bindings model escapes untrusted bundle values", async () => {
@@ -321,9 +321,14 @@ function pageScript() {
   return match[1];
 }
 
+/** What a reader sees: tags removed, entities kept, whitespace collapsed. */
+function visibleText(html) {
+  return html.replace(/<\/(div|p|li|h\d)>/g, " ").replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim();
+}
+
 function stubDocument() {
   const elements = {};
-  for (const id of ["response", "fault", "dispute", "prove", "run", "run-status", "download", "output", "summary", "bindings", "case-file", "replay", "import-status", "import-result", "load-history", "left-case", "right-case", "compare", "compare-status", "compare-result", "history-list", "domain", "history-search", "history-outcome", "history-unreadable-stage", "history-count", "inspect-case", "saved-download", "saved-status", "saved-summary", "saved-bindings", "scenario", "apply-scenario", "scenario-note", "restore-settings", "older-history", "next-history-group", "keep-left-case", "history-page-status", "saved-case-id", "lookup-case", "saved-link", "replay-saved", "saved-review-status", "saved-review-result", "saved-artifacts", "saved-report", "comparison-download"]) {
+  for (const id of ["response", "fault", "dispute", "prove", "run", "run-status", "download", "output", "summary", "bindings", "case-file", "replay", "import-status", "import-result", "load-history", "left-case", "right-case", "compare", "compare-status", "compare-result", "history-list", "domain", "history-search", "history-outcome", "history-unreadable-stage", "history-count", "inspect-case", "saved-download", "saved-status", "saved-summary", "saved-bindings", "scenario", "scenario-note", "tab-run", "tab-cases", "tab-check", "panel-run", "panel-cases", "panel-check", "panel-inspect", "panel-compare", "own-input", "own-response", "own-policy", "own-status", "own-reset", "restore-settings", "older-history", "next-history-group", "keep-left-case", "history-page-status", "saved-case-id", "lookup-case", "saved-link", "replay-saved", "saved-review-status", "saved-review-result", "saved-artifacts", "saved-report", "comparison-download"]) {
     elements[id] = { value: "pass", checked: false, disabled: false, textContent: "", innerHTML: "", href: null, style: {}, listeners: {},
       addEventListener(name, fn) { const prior = this.listeners[name]; this.listeners[name] = prior ? (...args) => { prior(...args); return fn(...args); } : fn; },
       removeAttribute(name) { delete this[name]; } };
@@ -493,7 +498,7 @@ test("GUI rail run and CLI agree on the same review binding", async () => {
     const bundleRes = await requestServer(server, `/api/bundle/${body.run_id}`);
     assert.equal(bundleRes.status, 200);
     const rendered = await bindingsModel(JSON.parse(bundleRes.body));
-    assert.match(rendered, new RegExp(`evidence digest: ${digest} — recomputed match`));
+    assert.match(visibleText(rendered), new RegExp(`evidence digest: ${digest} \\(recomputed match\\)`));
     assert.match(rendered, /review-agree-1/);
   } finally {
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
@@ -664,10 +669,10 @@ test("replay status mapping and result rendering stay stable", () => {
   });
   assert.doesNotMatch(html, /<script>x/);
   assert.doesNotMatch(html, /<b>run<\/b>/);
-  assert.match(html, /Imported case &lt;b&gt;run&lt;\/b&gt; — not verified/);
+  assert.match(html, /Imported case &lt;b&gt;run&lt;\/b&gt;: not verified/);
   assert.match(html, /proves no provenance and no link to a local run/);
-  assert.match(html, /digest-binding: FAIL/);
-  assert.match(html, /identity-binding: pass/);
+  assert.match(visibleText(html), /digest-binding: FAIL/);
+  assert.match(visibleText(html), /identity-binding: pass/);
   assert.match(html, /no action execution or remediation runs/);
   assert.match(html, /source truth unknown, legal effect not determined/);
 });
@@ -1421,7 +1426,7 @@ test("scenario presets prepare explicit synthetic workflows without calling exec
   const document=stubDocument(); let calls=0;
   document.elements.domain.value='inventory';
   new Function('document','fetch','crypto',pageScript())(document,()=>{calls++;},globalThis.crypto);
-  document.elements.scenario.value='compensated'; document.elements['apply-scenario'].listeners.click();
+  document.elements.scenario.listeners.change({ target: { value: 'compensated' } });
   assert.equal(document.elements.fault.value,'duplicate');
   assert.equal(document.elements.prove.value,'rail');
   assert.equal(document.elements.domain.value,'inventory');
@@ -1711,7 +1716,7 @@ test('history continues after a partial page fills the group and retries without
   await click('next-history-group');
   assert.equal(urls.at(-1), '/api/history?before=5');
   assert.match(ui['history-count'].textContent, /1 of 5 loaded/);
-  assert.match(ui['history-list'].innerHTML, /4 — outcome/);
+  assert.match(ui['history-list'].innerHTML, /4<\/span>.*outcome/);
   assert.equal(ui['left-case'].value, '');
   assert.equal(ui['next-history-group'].disabled, true);
 });
@@ -2005,7 +2010,7 @@ test("the page's embedded fault lists equal the orchestrator's per-domain lists"
   assert.deepEqual(demoFaults("unknown"), []);
   // The rendered page starts with the refund list, the default domain.
   assert.match(renderPage(), new RegExp(`<select id="fault">${faultOptions("refund")}</select>`));
-  assert.match(renderPage(), /<option value="disputed">Disputed outcome review<\/option>/);
+  assert.match(renderPage(), /<input type="radio" name="scenario" value="disputed"><div><strong>Disputed outcome<\/strong>/);
   assert.match(renderPage(), /<option value="disputed">disputed<\/option><option value="none">none \(no outcome\)<\/option>/);
 });
 
@@ -2090,14 +2095,13 @@ test("saved settings restore the domain before its fault, and presets cover the 
   assert.equal(document.elements.prove.value, "rail");
 
   assert.deepEqual(
-    { ...scenarioPreset("disputed"), note: undefined },
-    { response: "pass", fault: "stale-evidence", prove: "rail", dispute: false, note: undefined },
+    { ...scenarioPreset("disputed"), note: undefined, title: undefined },
+    { response: "pass", fault: "stale-evidence", prove: "rail", dispute: false, note: undefined, title: undefined },
   );
   for (const domain of ["refund", "inventory"]) assert.ok(demoFaults(domain).includes(scenarioPreset("disputed").fault));
-  document.elements.scenario.value = "disputed";
-  document.elements["apply-scenario"].listeners.click();
+  document.elements.scenario.listeners.change({ target: { value: "disputed" } });
   assert.equal(document.elements.fault.value, "stale-evidence");
-  assert.match(document.elements["scenario-note"].textContent, /disputed/);
+  assert.equal(document.elements.prove.value, "rail");
 });
 
 test("history outcome filter covers disputed and cases without an outcome", () => {
@@ -2115,7 +2119,191 @@ test("history outcome filter covers disputed and cases without an outcome", () =
 
 test("the run summary names the rail's rejection and tamper codes", () => {
   const html = summaryModel({ flow: "decide -> act", stages: { act: { status: "passed", outcome: "settled", rejection_code: "PERMIT_USED", tamper_code: "BUNDLE_<TAMPERED>" } } });
-  assert.match(html, /rail rejection PERMIT_USED/);
-  assert.match(html, /rail tamper detection BUNDLE_&lt;TAMPERED&gt;/);
+  assert.match(visibleText(html), /rail rejection: PERMIT_USED/);
+  assert.match(visibleText(html), /rail tamper detection: BUNDLE_&lt;TAMPERED&gt;/);
   assert.doesNotMatch(summaryModel({ stages: { act: { status: "passed", rejection_code: null, tamper_code: null } } }), /rail rejection|tamper/);
+});
+
+test("the summary lists every policy rule with failures first, and escapes rule text", () => {
+  const html = summaryModel({ flow: "decide -> stop (policy failed)", stages: {
+    decide: { status: "failed", policy_id: "mine", rule_results: [
+      { rule_id: "ok-rule", passed: true, path: "a", reason_code: "REQUIRED_VALUE_PRESENT" },
+      { rule_id: "<b>cap</b>", passed: false, path: "amount", reason_code: "VALUE_NOT_ALLOWED" },
+    ] },
+    act: { status: "skipped", reason: "policy_failed" },
+    prove: { status: "skipped", reason: "policy_failed" },
+  } });
+  assert.match(visibleText(html), /Stopped by policy ?1 of 2 rules failed\. Nothing was executed\./);
+  assert.match(visibleText(html), /fail &lt;b&gt;cap&lt;\/b&gt; amount: VALUE_NOT_ALLOWED pass ok-rule/);
+  assert.doesNotMatch(html, /<b>cap/);
+  // A report from before rule results were recorded still renders.
+  assert.doesNotMatch(summaryModel({ stages: { decide: { status: "passed" } } }), /class="rules"/);
+});
+
+test("the verdict restates the recorded statuses and never reports success for an incomplete run", () => {
+  const passed = { status: "passed" };
+  const title = (stages) => runVerdict({ stages }).title;
+  assert.equal(title({ decide: { status: "error" } }), "The policy check could not run");
+  assert.equal(title({ decide: { status: "failed" } }), "Stopped by policy");
+  assert.equal(title({ decide: passed, act: { status: "error" } }), "The action stage failed");
+  assert.equal(title({ decide: passed, act: { status: "passed", outcome: "settled" }, prove: { status: "error" } }), "The review stage failed");
+  for (const [outcome, expected] of [["settled", "Settled"], ["compensated", "Compensated"], ["disputed", "Disputed"], [null, "No settlement receipt"]]) {
+    assert.equal(title({ decide: passed, act: { status: "passed", outcome } }), expected);
+  }
+  const act = { status: "passed", outcome: "compensated" };
+  assert.match(runVerdict({ stages: { decide: passed, act, prove: { status: "passed", mode: "rail-review" } } }).detail, /review of the same case is recorded/);
+  assert.match(runVerdict({ stages: { decide: passed, act, prove: { status: "passed", mode: "simulate" } } }).detail, /separate canned simulation/);
+  for (const report of [undefined, {}, { stages: {} }, { stages: { act: { outcome: "settled" } } }]) {
+    assert.equal(runVerdict(report).title, "Result unavailable");
+  }
+});
+
+test("a run accepts the caller's own response and policy, and always removes its scratch copy", async () => {
+  const seen = [];
+  const server = createGuiServer({
+    outputRoot: mkdtempSync(join(tmpdir(), "aas-gui-own-")),
+    runOptions: { python: { bin: "python3", prefix: [], version: [3, 12] } },
+    runDemoFn: async (args) => {
+      const value = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : null);
+      const paths = [value("--response-file"), value("--policy-file")];
+      seen.push({ args, paths, texts: paths.map((path) => path && readFileSync(path, "utf8")) });
+      if (seen.length === 3) throw new Error("stage crashed");
+      return { exitCode: 0, report: { run_id: "own", stages: {} }, manifest: { run_id: "own" } };
+    },
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const headers = { origin: `http://127.0.0.1:${server.address().port}`, "content-type": "application/json" };
+  const post = (body, extra = {}) => requestServer(server, "/api/run?response=file", {
+    method: "POST", headers: { ...headers, ...extra }, body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+  try {
+    const response = '{ "note": "caf\u00e9" }\n';
+    const policy = '{"policy_id":"mine"}';
+    assert.equal((await post({ response, policy })).status, 200);
+    assert.deepEqual(seen[0].texts, [response, policy]);
+    assert.equal(seen[0].args.includes("--response"), false);
+    // Without a policy the domain's own demo policy applies.
+    assert.equal((await post({ response })).status, 200);
+    assert.deepEqual(seen[1].texts, [response, null]);
+    assert.equal((await post({ response, policy })).status, 500);
+    for (const { paths } of seen) assert.equal(existsSync(paths[0]), false);
+
+    const refused = [
+      [{ policy }, /must carry the response/],
+      [{ response: {}, policy }, /must carry the response/],
+      [{ response, policy: null }, /must carry the response/],
+      [{ response, policy, extra: "x" }, /must carry the response/],
+      [{ response: "{", policy }, /^Response does not contain valid JSON$/],
+      [{ response, policy: "[]" }, /^Policy must contain one JSON object$/],
+      [{ response: JSON.stringify({ pad: "x".repeat(1_000_000) }), policy }, /^Response exceeds the decide stage's 1000000-byte input limit$/],
+      ["[]", /must carry the response/],
+      ["{", /^Run input contains invalid JSON\.$/],
+      ["", /^Run input is empty\.$/],
+    ];
+    for (const [body, message] of refused) {
+      const result = await post(body);
+      assert.equal(result.status, 400, result.body);
+      assert.match(JSON.parse(result.body).error, message);
+    }
+    assert.equal((await post({ response }, { "content-type": "text/plain" })).status, 400);
+    assert.equal((await post({ response: "x".repeat(4_100_000) })).status, 413);
+    assert.equal(seen.length, 3, "a refused input started a run");
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test("the page's starting example is the selected domain's passing fixture", async () => {
+  const server = createGuiServer({ outputRoot: mkdtempSync(join(tmpdir(), "aas-gui-fixtures-")) });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const fixture = (name) => readFileSync(new URL(`../fixtures/${name}`, import.meta.url), "utf8");
+  try {
+    for (const [query, prefix] of [["", ""], ["?domain=refund", ""], ["?domain=inventory", "inventory."]]) {
+      const result = await requestServer(server, `/api/fixtures${query}`);
+      assert.equal(result.status, 200);
+      assert.deepEqual(JSON.parse(result.body), { response: fixture(`${prefix}response.pass.json`), policy: fixture(`${prefix}policy.json`) });
+    }
+    for (const query of ["?domain=..%2Fpolicy", "?domain=refund&domain=inventory", "?file=x"]) {
+      assert.equal((await requestServer(server, `/api/fixtures${query}`)).status, 400, query);
+    }
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test("own input starts from the domain example, keeps edited text, and is sent as written", async () => {
+  const document = stubDocument();
+  const ui = document.elements;
+  const requests = [];
+  const fetch = async (url, options) => {
+    requests.push([url, options]);
+    if (url.startsWith("/api/fixtures")) {
+      const domain = url.split("=").at(-1);
+      return { ok: true, json: async () => ({ response: `{"from":"${domain}"}`, policy: `{"policy_id":"${domain}"}` }) };
+    }
+    return { ok: false, json: async () => ({ error: "stop here" }) };
+  };
+  new Function("document", "fetch", "crypto", pageScript())(document, fetch, globalThis.crypto);
+  for (const id of ["own-response", "own-policy"]) ui[id].value = "";
+  ui.domain.value = "refund";
+  ui.response.value = "file";
+  await ui.response.listeners.change();
+  assert.equal(ui["own-input"].hidden, false);
+  assert.equal(ui["own-response"].value, '{"from":"refund"}');
+  ui["own-response"].value = '{"mine":1}';
+  ui.domain.value = "inventory";
+  await ui.domain.listeners.change();
+  assert.equal(ui["own-response"].value, '{"mine":1}');
+  assert.equal(ui["own-policy"].value, '{"policy_id":"inventory"}');
+  ui["own-policy"].value = "{";
+  ui["own-policy"].listeners.input();
+  assert.match(ui["own-status"].textContent, /^Policy is not valid JSON/);
+  ui.fault.value = "none";
+  await ui.run.listeners.click();
+  const [url, options] = requests.at(-1);
+  assert.match(url, /^\/api\/run\?.*response=file/);
+  assert.deepEqual(JSON.parse(options.body), { response: '{"mine":1}', policy: "{" });
+  assert.equal(ui["run-status"].textContent, "Run not started: stop here");
+  await ui["own-reset"].listeners.click();
+  assert.equal(ui["own-response"].value, '{"from":"inventory"}');
+  ui.scenario.listeners.change({ target: { value: "settled" } });
+  assert.equal(ui["own-input"].hidden, true);
+});
+
+test("tabs show one panel, and history rows inspect and compare without the selectors", async () => {
+  const document = stubDocument();
+  const ui = document.elements;
+  const urls = [];
+  const cases = [{ run_id: "case-b", outcome: "settled" }, { run_id: "case-a", outcome: "compensated" }];
+  const fetch = async (url) => {
+    urls.push(url);
+    if (url.startsWith("/api/history")) return { ok: true, json: async () => ({ cases, next_cursor: null }) };
+    if (url.startsWith("/api/compare")) return { ok: true, json: async () => ({ classification: "different", left: { run_id: "case-b" }, right: { run_id: "case-a" }, errors: [], differences: [] }) };
+    const run_id = url.split("/").at(-1);
+    return { ok: true, json: async () => ({ bundle: { manifest: { run_id }, report: { run_id, stages: {} }, stages: {} }, markdown: "review" }) };
+  };
+  new Function("document", "fetch", "crypto", pageScript())(document, fetch, globalThis.crypto);
+  for (const id of ["left-case", "right-case", "saved-case-id", "history-search", "history-outcome"]) ui[id].value = "";
+  assert.deepEqual(urls, []);
+  await ui["tab-cases"].listeners.click();
+  assert.deepEqual(["run", "cases", "check"].map((name) => ui[`panel-${name}`].hidden), [true, false, true]);
+  assert.equal(ui["tab-cases"].ariaSelected, "true");
+  assert.equal(urls.length, 1);
+  assert.match(ui["history-list"].innerHTML, /data-inspect="case-b"/);
+  await ui["tab-run"].listeners.click();
+  await ui["tab-cases"].listeners.click();
+  assert.equal(urls.length, 1, "a second visit loaded the list again");
+
+  const row = (dataset) => ui["history-list"].listeners.click({ target: { dataset } });
+  await row({ inspect: "case-a" });
+  assert.equal(urls.at(-1), "/api/inspection/case-a");
+  assert.equal(ui["saved-case-id"].value, "case-a");
+  await row({ compare: "case-b" });
+  assert.equal(ui["left-case"].value, "case-b");
+  assert.match(ui["compare-status"].textContent, /second case/);
+  await row({ compare: "case-a" });
+  assert.match(urls.at(-1), /^\/api\/compare\?a=case-b&b=case-a$/);
+  assert.match(ui["compare-result"].innerHTML, /Comparison: different/);
+  await row({});
+  assert.equal(urls.length, 3);
 });
