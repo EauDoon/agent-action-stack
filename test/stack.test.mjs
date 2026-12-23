@@ -27,6 +27,10 @@ import {
   DIAGNOSTIC,
   clipChildStderr,
   helpText,
+  helpCommands,
+  commandHelp,
+  overviewText,
+  suggestCommand,
   main,
   MIN_PYTHON,
   parseJsonOutput,
@@ -1058,12 +1062,58 @@ test("export and prune usage errors name the --root option", async () => {
 });
 
 test("CLI prints help for help tokens and demo --help", async () => {
-  for (const argv of [[], ["help"], ["--help"], ["-h"], ["demo", "--help"], ["demo", "-h"]]) {
+  for (const [argv, expected] of [
+    [[], overviewText()], [["help"], overviewText()], [["--help"], overviewText()], [["-h"], overviewText()],
+    [["help", "--all"], helpText()],
+    [["demo", "--help"], commandHelp("demo")], [["demo", "-h"], commandHelp("demo")],
+    [["demo", "--domain", "inventory", "--help"], commandHelp("demo")], [["help", "demo"], commandHelp("demo")],
+  ]) {
     const result = await captureMain(argv);
     assert.equal(result.exitCode, 0, `expected help exit 0 for ${JSON.stringify(argv)}`);
-    assert.equal(result.stdout, helpText());
+    assert.equal(result.stdout, expected);
     assert.equal(result.stderr, "");
   }
+});
+
+test("every command answers --help with its own options, and the overview stays short", async () => {
+  const commands = helpCommands();
+  assert.deepEqual(commands, ["demo", "export", "replay", "verify", "inspect", "latest", "runs", "insights", "cases", "compare", "prune", "doctor", "version", "help"]);
+  const usage = helpText().split("Usage:")[1].split("Commands:")[0];
+  for (const command of commands.filter((name) => name !== "help")) {
+    // These exited 2 with a usage error before each command had help.
+    for (const argv of [[command, "--help"], [command, "-h"], ["help", command]]) {
+      const result = await captureMain(argv);
+      assert.equal(result.exitCode, 0, argv.join(" "));
+      assert.equal(result.stderr, "", argv.join(" "));
+      assert.match(result.stdout, /^Usage:$/m, argv.join(" "));
+      for (const line of result.stdout.split("\n")) assert.ok(line.length <= 100, `${command}: ${line}`);
+    }
+    // Wrapping must keep every token of the usage line, in order.
+    const shown = commandHelp(command).split("Usage:")[1].split(/\n(?:Options|Faults)/)[0].replace(/\s+/g, " ").trim();
+    const listed = usage.split("\n").filter((line) => line.startsWith(`  aas ${command === "version" ? "--version" : command}`));
+    assert.equal(shown, listed.join(" ").replace(/\s+/g, " ").trim());
+    for (const [flag] of listed.join(" ").matchAll(/--[a-z][a-z-]*/g)) {
+      assert.match(commandHelp(command).split("Options:")[1] ?? "", new RegExp(`^ {2}${flag}\\b`, "m"), `${command} help omits ${flag}`);
+    }
+  }
+  assert.ok(overviewText().split("\n").length <= 40);
+  for (const command of commands) assert.match(overviewText(), new RegExp(`^ {2}${command} +\\S`, "m"));
+  assert.match((await captureMain(["help", "desk"])).stdout, /^aas desk <command>/);
+  for (const argv of [["help", "nope"], ["help", "demo", "extra"]]) {
+    const bad = await captureMain(argv);
+    assert.equal(bad.exitCode, 2, argv.join(" "));
+    assert.equal(bad.stdout, "");
+  }
+});
+
+test("a mistyped command names the nearest one and does not print the full reference", async () => {
+  for (const [typed, expected] of [["demp", "demo"], ["case", "cases"], ["insight", "insights"], ["Verfy", "verify"], ["dsk", "desk"]]) {
+    assert.equal(suggestCommand(typed), expected);
+  }
+  for (const typed of ["nope", "", "x", "z".repeat(5000), "__proto__"]) assert.equal(suggestCommand(typed), null, typed.slice(0, 20));
+  const result = await captureMain(["demp"]);
+  assert.equal(result.exitCode, 2);
+  assert.equal(result.stderr, "Unknown command: demp. Did you mean demo?\nTry `aas help` for usage.\n");
 });
 
 test("entrypoints run when launched through a linked directory", (t) => {
@@ -1077,7 +1127,7 @@ test("entrypoints run when launched through a linked directory", (t) => {
 
   const help = run([join(link, "aas.mjs"), "help"]);
   assert.equal(help.status, 0, help.stderr);
-  assert.equal(help.stdout, helpText());
+  assert.equal(help.stdout, overviewText());
 
   const unknown = run([join(link, "aas.mjs"), "no-such-command"]);
   assert.equal(unknown.status, 2, unknown.stderr);
@@ -1104,7 +1154,6 @@ test("CLI reports unknown commands, flags, and empty values as usage errors", as
   assert.equal(unknown.stdout, "");
   assert.match(unknown.stderr, /Unknown command: nope/);
   assert.match(unknown.stderr, /Try `aas help` for usage/);
-  assert.match(unknown.stderr, /Usage:/);
 
   const flag = await captureMain(["demo", "--wat"]);
   assert.equal(flag.exitCode, 2);
@@ -3184,7 +3233,7 @@ test("every rail demo fault parses for its own domain and is refused for the oth
       const prove = NO_RECEIPT_FAULTS[domain].includes(fault) ? "simulate" : "rail";
       assert.deepEqual(
         parseDemoOptions(["--domain", domain, "--fault", fault, "--prove", prove]),
-        { responseName: "pass", responseFile: null, fault, forceDispute: false, asJson: false, proveMode: prove, domain },
+        { responseName: "pass", responseFile: null, policyFile: null, fault, forceDispute: false, asJson: false, proveMode: prove, domain, requirePass: false },
       );
     }
   }
@@ -3957,6 +4006,70 @@ test("decide evaluates a private copy of the exact response bytes and the case r
   // A long basename is clipped to 200 characters.
   const long = responseFileAt('{"summary":"x"}', `${"n".repeat(230)}.json`);
   assert.equal(readResponseFile(long).name.length, 200);
+});
+
+test("decide evaluates the caller's own policy from a private copy and records only its name, digest, and size", async () => {
+  const policy = '{"policy_id":"mine","schema_version":"1.0","rules":[]}';
+  const path = responseFileAt(policy, "my policy.json");
+  const outputRoot = tempRoot();
+  let seen = null;
+  const stub = (runId, args) => runDemo(args, stubOptions(outputRoot, {
+    runId,
+    runDecideFn: async (_response, { policyPath }) => {
+      seen = policyPath === undefined ? null : { policyPath, text: readFileSync(policyPath, "utf8") };
+      return { ok: true, raw: { passed: true, policy_id: "mine", rule_results: [] }, status: 0 };
+    },
+  }));
+  const digest = `sha256:${createHash("sha256").update(policy).digest("hex")}`;
+  const result = await stub("own-policy", ["--policy-file", path]);
+  assert.equal(seen.text, policy);
+  assert.notEqual(seen.policyPath, path);
+  assert.equal(existsSync(seen.policyPath), false, "the scratch copy must be removed");
+  assert.deepEqual(result.report.requested_options, {
+    response: "pass",
+    policy_file: { name: "my policy.json", digest, bytes: policy.length },
+    domain: "refund", fault: "none", prove: "simulate", dispute: false,
+  });
+  assert.ok(captureHuman(result.report).includes(`policy_file: my policy.json ${digest}`));
+  assert.equal(summarizeRun("own-policy", { outputRoot }).policy_file_digest, digest);
+  const { inspectCase, renderCaseMarkdown } = await import("../bin/case-review.mjs");
+  const review = inspectCase("own-policy", { outputRoot });
+  assert.deepEqual(review.requested_options.policy_file, { name: "my policy.json", digest, bytes: policy.length });
+  assert.match(renderCaseMarkdown(review), /- policy_file: my policy\\\.json; sha256:[0-9a-f]{64}; 54 bytes\n/);
+
+  // Two policies can claim one policy_id. The digest still tells them apart.
+  await stub("other-policy", ["--policy-file", responseFileAt(policy.replace("[]", "[ ]"), "my policy.json")]);
+  assert.deepEqual(compareRuns("own-policy", "other-policy", { outputRoot }).differences.map((entry) => entry.field), ["policy_file_digest"]);
+  // Without the option decide keeps the domain's own policy.
+  await stub("demo-policy", []);
+  assert.equal(seen, null);
+  assert.equal(summarizeRun("demo-policy", { outputRoot }).policy_file_digest, null);
+});
+
+test("a policy file is held to the response file's input rules and named in the error", async () => {
+  for (const [contents, pattern] of [
+    ["[]", /--policy-file must contain one JSON object/],
+    ['{"a":', /--policy-file does not contain valid JSON/],
+    [Buffer.from([0xef, 0xbb, 0xbf, 0x7b, 0x7d]), /--policy-file starts with a byte order mark/],
+  ]) {
+    const outputRoot = tempRoot();
+    await assert.rejects(() => runDemo(["--policy-file", responseFileAt(contents)], stubOptions(outputRoot)),
+      (error) => error.name === "UsageError" && pattern.test(error.message));
+    assert.equal(existsSync(join(outputRoot, "runs")), false);
+  }
+  const cli = await captureMain(["demo", "--policy-file", join(tempRoot(), "absent.json")], { nodeVersion: "20.0.0" });
+  assert.equal(cli.exitCode, 2);
+  assert.match(cli.stderr, /--policy-file cannot be read \(ENOENT\)/);
+});
+
+test("a stage error quotes the component's own code and message whole", () => {
+  const message = `Rule 'decision-accept' at index 1 ${"has an unknown rule kind ".repeat(12)}`.trim();
+  const runner = (stderr) => () => ({ status: 2, stdout: "", stderr });
+  const decide = (stderr) => runDecide("response.json", { runner: runner(stderr), python: { bin: "python3", prefix: [] } });
+  assert.throws(() => decide(JSON.stringify({ error: { code: "INVALID_POLICY", message, policy_id: "p" } }, null, 2)),
+    (error) => error.message === `decide child process exited with status 2: INVALID_POLICY: ${message}`);
+  assert.throws(() => decide("Traceback: plain text"), /exited with status 2: Traceback: plain text$/);
+  assert.throws(() => decide('{"error":{"code":7}}'), /exited with status 2: \{"error":\{"code":7\}\}$/);
 });
 
 test("a policy refusal names its failed rules after flow:, capped at 50", async () => {

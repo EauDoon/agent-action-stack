@@ -263,6 +263,47 @@ function checkResponseFile() {
   }
 }
 
+/**
+ * Bring-your-own policy at decide, against the real testbench: the same
+ * response passes the demo policy and fails a stricter one, --require-pass
+ * turns that refusal into exit 1, and an invalid policy is a recorded decide
+ * error that quotes the testbench's code.
+ */
+function checkPolicyFile() {
+  const scratch = mkdtempSync(join(tmpdir(), "aas-policy-file-"));
+  try {
+    const strict = join(scratch, "strict policy.json");
+    writeFileSync(strict, JSON.stringify({
+      schema_version: "1.0", policy_id: "strict-refund",
+      rules: [{ rule_id: "only-low-risk", kind: "equals", path: "risk_level", value: "none" }],
+    }));
+    const args = ["./bin/aas.mjs", "demo", "--policy-file", strict, "--json"];
+    const refused = run(process.execPath, args);
+    check(refused.status === 0, `policy file: a refusal exited ${refused.status}`);
+    if (refused.status === 0) {
+      const report = JSON.parse(refused.stdout);
+      const failed = (report.stages.decide?.rule_results ?? []).filter((rule) => !rule.passed).map((rule) => rule.rule_id);
+      check(report.stages.decide?.policy_id === "strict-refund" && failed.join() === "only-low-risk" && report.stages.act?.status === "skipped",
+        `policy file: the caller's policy did not gate the run (${report.stages.decide?.policy_id}: ${failed.join(", ")})`);
+      const digest = `sha256:${createHash("sha256").update(readFileSync(strict)).digest("hex")}`;
+      check(report.requested_options?.policy_file?.digest === digest, "policy file: digest not recorded");
+    }
+    check(run(process.execPath, [...args, "--require-pass"]).status === 1, "policy file: --require-pass did not fail a refusal");
+    check(run(process.execPath, ["./bin/aas.mjs", "demo", "--require-pass", "--json"]).status === 0, "--require-pass failed a passing run");
+
+    const invalid = join(scratch, "invalid.json");
+    writeFileSync(invalid, '{"schema_version":"1.0","policy_id":"p","rules":[{"rule_id":"r","kind":"near","path":"summary"}]}');
+    const errored = run(process.execPath, ["./bin/aas.mjs", "demo", "--policy-file", invalid, "--json"]);
+    check(errored.status === 1, `policy file: an invalid policy exited ${errored.status}`);
+    if (errored.stdout.trim() !== "") {
+      const reason = JSON.parse(errored.stdout).stages.decide?.reason ?? "";
+      check(/: INVALID_POLICY: .*unknown rule kind/.test(reason), `policy file: unhelpful decide error: ${reason}`);
+    }
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
 function existingRunIds() {
   try {
     return readdirSync(join(root, ".out", "runs"), { withFileTypes: true })
@@ -537,6 +578,7 @@ async function main() {
 
   checkFaultMatrix();
   checkResponseFile();
+  checkPolicyFile();
   checkVerifyAll(components, priorRuns);
 
   const cases = run(process.execPath, ["./bin/aas.mjs", "cases", "--json"]);
