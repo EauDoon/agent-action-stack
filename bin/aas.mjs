@@ -349,7 +349,7 @@ Usage:
   aas verify --select run-id [--select run-id ...] [--root output-dir] [--require-verified] [--json]
   aas inspect <run-id> [--root output-dir] [--json|--markdown]
   aas runs [--root output-dir] [--json]
-  aas insights [--root output-dir] [--select run-id ...] [--rate-policy ID] [--before run-id] [--limit 1..50] [--pages 1..10] [--compare-days earlier later | --compare-periods start end start end] [--rate-revision component sha] [--max-rate measure percent [--rate-domain refund|inventory|unknown]] [--action-outcomes] [--by-domain] [--by-revision component] [--require-readable] [--json]
+  aas insights [--root output-dir] [--select run-id ...] [--rate-policy ID] [--max-increase measure points] [--min-sample N] [--before run-id] [--limit 1..50] [--pages 1..10] [--compare-days earlier later | --compare-periods start end start end] [--rate-revision component sha] [--max-rate measure percent [--rate-domain refund|inventory|unknown]] [--action-outcomes] [--by-domain] [--by-revision component] [--require-readable] [--json]
   aas desk help
   aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--select run-id ...] [--policy-id ID] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--day YYYY-MM-DD|undated | --between-days start end] [--attention reason] [--revision component sha|missing|invalid|conflicting] [--measure name] [--sample counted|eligible|excluded] [--unreadable-stage any|decide|act|prove] [--same-action-as run-id] [--search text] [--json]
   aas compare <run-id> <run-id> [--require-same field] [--require-present field] [--root output-dir] [--against-root output-dir] [--json|--markdown]
@@ -406,6 +406,8 @@ Options:
   --compare-periods A B C D Compare pooled rates over inclusive UTC periods A to B and C to D
   --rate-policy ID         Limit rate decisions to the exact recorded policy ID
   --rate-revision NAME SHA Limit rate decisions to cases with this exact component revision
+  --max-increase NAME PTS  Cap each measured rate increase across two UTC periods
+  --min-sample N           Require N eligible cases per measured sample (1..500)
   --max-rate MEASURE PCT   Limit one measure, repeat for distinct measures (later day if comparing)
   --rate-domain DOMAIN     Apply the rate limit to one domain in the same window or later day
   --by-domain              insights: show rates and requested day comparisons per domain
