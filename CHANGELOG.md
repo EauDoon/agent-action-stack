@@ -6,6 +6,14 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.10.0] - 2026-12-23
+
+This is the first tagged release since 0.3.0. Versions 2.0.0 to 2.9.0 are recorded below and were never tagged. See [every change since 0.3.0](https://github.com/EauDoon/agent-action-stack/compare/v0.3.0...v2.10.0).
+
+Start here: `aas demo --policy-file` tests your own policy, `--require-pass` turns a refusal into a failed check, and `npm run gui` opens the redesigned workbench.
+
+To move an existing checkout, run `git pull` and then `npm run bootstrap:update`.
+
 ### Added
 
 - Evaluate a run against your own policy with `demo --policy-file`, and exit 1 on a refusal with `demo --require-pass`. The case records the policy file's name, digest and size.
@@ -583,7 +591,8 @@ Requires Node.js 20+ and Python 3.11+.
 - A refund policy fixture with passing and failing responses, and a
   bootstrap script that clones the three public components into `deps/`.
 
-[Unreleased]: https://github.com/EauDoon/agent-action-stack/compare/v2.9.0...HEAD
+[Unreleased]: https://github.com/EauDoon/agent-action-stack/compare/v2.10.0...HEAD
+[2.10.0]: https://github.com/EauDoon/agent-action-stack/compare/v2.9.0...v2.10.0
 [2.9.0]: https://github.com/EauDoon/agent-action-stack/compare/v2.8.0...v2.9.0
 [2.8.0]: https://github.com/EauDoon/agent-action-stack/compare/v2.7.0...v2.8.0
 [2.7.0]: https://github.com/EauDoon/agent-action-stack/compare/v2.6.0...v2.7.0
