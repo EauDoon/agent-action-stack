@@ -1099,7 +1099,10 @@ test("every command answers --help with its own options, and the overview stays 
   }
   assert.ok(overviewText().split("\n").length <= 40);
   for (const command of commands) assert.match(overviewText(), new RegExp(`^ {2}${command} +\\S`, "m"));
-  assert.match((await captureMain(["help", "desk"])).stdout, /^aas desk <command>/);
+  // A child process, because `help desk` loads a module: the runner can report
+  // into this process's captured stdout during that wait.
+  const desk = spawnSync(process.execPath, [join(ROOT, "bin/aas.mjs"), "help", "desk"], { cwd: ROOT, encoding: "utf8" });
+  assert.match(desk.stdout, /^aas desk <command>/);
   for (const argv of [["help", "nope"], ["help", "demo", "extra"]]) {
     const bad = await captureMain(argv);
     assert.equal(bad.exitCode, 2, argv.join(" "));
