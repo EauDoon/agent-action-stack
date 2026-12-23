@@ -401,10 +401,11 @@ export function renderCaseMarkdown(review) {
     const value = review.requested_options?.[key];
     lines.push('- '+key+': '+markdownText(typeof value === 'string' || typeof value === 'boolean' ? value : null));
   }
-  // Present only for --response-file runs; the response content stays out of the review.
-  const responseFile = review.requested_options?.response_file;
-  if (responseFile && typeof responseFile === 'object') {
-    lines.push('- response_file: '+markdownText(typeof responseFile.name === 'string' ? responseFile.name : null)+'; '+markdownText(typeof responseFile.digest === 'string' ? responseFile.digest : null)+'; '+markdownText(Number.isInteger(responseFile.bytes) ? responseFile.bytes : null)+' bytes');
+  // Present only for runs on the caller's own files; their content stays out of the review.
+  for (const key of ['response_file', 'policy_file']) {
+    const file = review.requested_options?.[key];
+    if (!file || typeof file !== 'object') continue;
+    lines.push('- '+key+': '+markdownText(typeof file.name === 'string' ? file.name : null)+'; '+markdownText(typeof file.digest === 'string' ? file.digest : null)+'; '+markdownText(Number.isInteger(file.bytes) ? file.bytes : null)+' bytes');
   }
   lines.push('', '## Policy failures', '');
   if (!review.policy_failures?.total) lines.push('No failed rule records are available; this alone does not prove a policy pass.');

@@ -139,8 +139,8 @@ export function stackVersion() {
 }
 
 const STAGE_NAMES = ["decide", "act", "prove"];
-const DEMO_FLAG_OPTIONS = new Set(["--dispute", "--json"]);
-const DEMO_VALUE_OPTIONS = new Set(["--response", "--response-file", "--fault", "--prove", "--domain"]);
+const DEMO_FLAG_OPTIONS = new Set(["--dispute", "--json", "--require-pass"]);
+const DEMO_VALUE_OPTIONS = new Set(["--response", "--response-file", "--policy-file", "--fault", "--prove", "--domain"]);
 const DEMO_DOMAINS = new Set(["refund", "inventory"]);
 const PROVE_MODES = new Set(["simulate", "rail"]);
 const STDERR_LIMIT = 800;
@@ -340,7 +340,7 @@ export function helpText() {
   return `Agent Action Stack
 
 Usage:
-  aas demo [--response pass|fail] [--response-file <path>] [--fault <name>] [--dispute] [--prove simulate|rail] [--domain refund|inventory] [--json]
+  aas demo [--response pass|fail] [--response-file <path>] [--policy-file <path>] [--require-pass] [--fault <name>] [--dispute] [--prove simulate|rail] [--domain refund|inventory] [--json]
   aas export <run-id> [--root output-dir] [--out <path>] [--overwrite] [--json]
   aas replay <bundle-file|-> [--json]
   aas latest [--root output-dir] [--json]
@@ -359,7 +359,7 @@ Usage:
   aas prune --keep <n> [--root output-dir] [--dry-run] [--json]
   aas doctor [--for demo|replay] [--json]
   aas --version [--json]
-  aas help
+  aas help [command | --all]
 
 Commands:
   demo    Run decide, act, and prove and persist one run bundle
@@ -377,7 +377,7 @@ Commands:
   doctor  Report, read-only, whether this checkout can run demo or replay,
           with a remedy for each blocker
   version Print the orchestrator version (also --version)
-  help    Show this help (also -h or --help)
+  help    Show an overview, one command, or everything with --all
 
 Options:
   --response pass|fail     Policy fixture to evaluate (default: pass)
@@ -387,6 +387,11 @@ Options:
                            Gates orchestration only; act still runs the rail's
                            fixed synthetic proposal. The case records its
                            basename, sha256 digest, and size, not its content
+  --policy-file <path>     Evaluate against your own testbench policy JSON instead
+                           of the domain's demo policy, under the same input rules.
+                           Same record: basename, digest, and size only
+  --require-pass           demo: exit 1 unless the policy passed, for scripts and CI.
+                           The saved case still records the run's own exit code
   --fault <name>           Rail demo fault for the selected domain (default: none;
                            see Faults below)
   --dispute                Force MandateBound prove after a settled act
@@ -451,7 +456,7 @@ Options:
   --markdown               Print the readable Markdown form (compare, inspect)
   --json                   Print machine-readable JSON
   --version                Print the orchestrator version
-  -h, --help               Show this help
+  -h, --help               Show the overview, or a command's own help after its name
 
 Flow:
   decide -> constitutional-agent-testbench evaluate
@@ -485,13 +490,102 @@ Environment:
 
 Exit codes:
   0  completed run (including fail-closed policy denial)
-  1  stage or environment error
+  1  stage or environment error, or a denial under --require-pass
   2  usage error
 `;
 }
 
-function printHelp(stream = process.stdout) {
-  stream.write(helpText());
+/** The named section of the full reference, without its heading. */
+function helpSection(heading) {
+  const text = helpText();
+  const start = text.indexOf(`\n${heading}`);
+  const body = text.slice(text.indexOf("\n", start + 1) + 1);
+  const end = body.search(/^\S/m);
+  return (end < 0 ? body : body.slice(0, end)).trimEnd();
+}
+
+/** Commands named by the reference, in its order. */
+export function helpCommands() {
+  return [...helpSection("Commands:").matchAll(/^ {2}([a-z]+) +\S/gm)].map(([, name]) => name);
+}
+
+/** What `aas` and `aas help` print: where to start, then every command in one line. */
+export function overviewText() {
+  return `Agent Action Stack: check an agent's response against a policy, run a synthetic
+action, and keep evidence a reviewer can replay.
+
+Start here:
+  aas doctor                     Check that this checkout is ready
+  aas demo                       Run the passing example
+  aas demo --response fail       See the policy stop an action
+  aas demo --response-file response.json --policy-file policy.json --require-pass
+                                 Test your own response against your own policy
+
+Commands:
+${helpSection("Commands:")}
+
+Run \`aas help <command>\` for one command, or \`aas help --all\` for the full reference.
+For a browser interface, run \`npm run gui\` from the checkout.
+`;
+}
+
+/** Break a long usage line between its bracketed groups. */
+function wrapUsage(line, width = 78) {
+  const lines = [];
+  let current = "";
+  // Keep each bracketed group whole, including the one group that nests another.
+  for (const token of line.trim().match(/\[(?:[^[\]]|\[[^\]]*\])*\]|\S+/g)) {
+    if (current && current.length + 1 + token.length + 2 > width) {
+      lines.push(current);
+      current = `    ${token}`;
+    } else current = current ? `${current} ${token}` : token;
+  }
+  return [...lines, current].map((part) => `  ${part}`).join("\n");
+}
+
+/**
+ * Help for one command, cut from the full reference so the two cannot drift:
+ * its usage lines, its description, and each option its usage names.
+ */
+export function commandHelp(command) {
+  const usage = helpSection("Usage:").split("\n")
+    .filter((line) => line.startsWith(`  aas ${command === "version" ? "--version" : command}`));
+  const describe = helpSection("Commands:").split(/\n(?= {2}\S)/).find((entry) => entry.trim().startsWith(`${command} `));
+  const flags = new Set(usage.join(" ").match(/--[a-z][a-z-]*/g) ?? []);
+  // Entries that name another command first ("doctor: ...") describe only that command's use.
+  const options = helpSection("Options:").split(/\n(?= {2}-)/)
+    .filter((entry) => flags.has(entry.trim().split(/[\s,]/)[0]))
+    .filter((entry) => {
+      const owner = entry.match(/^ {2}--\S+(?: \S+)*? {2,}([a-z]+): /)?.[1];
+      return owner === undefined || owner === command || !helpCommands().includes(owner);
+    });
+  const parts = [
+    describe.trim().replace(/^\S+ +/, "").replace(/\s+/g, " "),
+    `Usage:\n${usage.map((line) => wrapUsage(line)).join("\n")}`,
+  ];
+  if (options.length > 0) parts.push(`Options:\n${options.join("\n")}`);
+  if (command === "demo") parts.push(`Faults (--fault, per --domain; any outcome other than settled goes to prove):\n${helpSection("Faults (")}`);
+  return `${parts.join("\n\n")}\n`;
+}
+
+/** The closest command to a mistyped one, or null when nothing is near. */
+export function suggestCommand(input) {
+  const distance = (left, right) => {
+    let row = Array.from({ length: right.length + 1 }, (_, index) => index);
+    for (let i = 1; i <= left.length; i += 1) {
+      const next = [i];
+      for (let j = 1; j <= right.length; j += 1) {
+        next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (left[i - 1] === right[j - 1] ? 0 : 1));
+      }
+      row = next;
+    }
+    return row[right.length];
+  };
+  if (typeof input !== "string" || input.length > 20) return null;
+  const [best] = [...helpCommands(), "desk"]
+    .map((name) => ({ name, away: distance(input.toLowerCase(), name) }))
+    .sort((left, right) => left.away - right.away);
+  return best.away <= Math.max(1, Math.floor(best.name.length / 3)) ? best.name : null;
 }
 
 function missingChildTool(label) {
@@ -542,6 +636,18 @@ function attachChildDiagnostics(error, { stage, code, stderr }) {
   return error;
 }
 
+/**
+ * "CODE: message" from a component's own JSON error, or null when stderr is
+ * anything else. Clipping the raw JSON from the front cut its error code off.
+ */
+function componentErrorText(stderr) {
+  if (typeof stderr !== "string" || stderr.length > CHILD_JSON_LIMIT) return null;
+  let error;
+  try { error = JSON.parse(stderr)?.error; } catch { return null; }
+  if (typeof error?.message !== "string" || typeof error.code !== "string") return null;
+  return clipChildStderr(`${error.code}: ${error.message}`.replace(/\s+/g, " ").slice(0, 400), 400);
+}
+
 function childProcessError(label, result) {
   const timedOut = result.error?.code === "ETIMEDOUT";
   const spawn = Boolean(result.error);
@@ -555,7 +661,7 @@ function childProcessError(label, result) {
     : spawn
       ? `${label} child process error (${result.error.code ?? "spawn-error"})`
       : `${label} child process exited with status ${result.status}`;
-  const detail = clipChildStderr(result.stderr, 200).replace(/\s+/g, " ");
+  const detail = componentErrorText(result.stderr) ?? clipChildStderr(result.stderr, 200).replace(/\s+/g, " ");
   const error = new Error(detail ? `${base}: ${detail}` : base);
   return attachChildDiagnostics(error, { stage: label, code, stderr: result.stderr });
 }
@@ -772,7 +878,7 @@ export function resolveComponentProvenance(
 }
 
 /**
- * Evaluate a response fixture against the locked testbench policy.
+ * Evaluate a response against the domain's demo policy, or the caller's own.
  *
  * @returns {{ok: boolean, raw: object, status: number}}
  */
@@ -784,15 +890,12 @@ export function runDecide(
     runner = runCapture,
     python = null,
     domain = "refund",
+    policyPath = join(fixturesDir, domain === "inventory" ? "inventory.policy.json" : "policy.json"),
   } = {},
 ) {
   if (!DEMO_DOMAINS.has(domain)) {
     throw new Error("decide domain must be refund or inventory");
   }
-  const policyPath = join(
-    fixturesDir,
-    domain === "inventory" ? "inventory.policy.json" : "policy.json",
-  );
   const pythonPath = join(depsDir, "constitutional-agent-testbench", "src");
   const decideCli = join(pythonPath, "constitutional_agent_testbench", "cli.py");
   if (runner === runCapture && !existsSync(decideCli)) {
@@ -1558,6 +1661,17 @@ function isReviewOption(key, value) {
   }
 }
 
+function fileRecord(file) {
+  if (!file || typeof file !== "object" || Array.isArray(file)) return null;
+  // The producer records a basename, digest and byte count only. Reject
+  // paths from other platforms as well as inconsistent metadata types.
+  return {
+    name: typeof file.name === "string" && file.name.length <= 200 && !/[\\/]/u.test(file.name) ? file.name : null,
+    digest: typeof file.digest === "string" && /^sha256:[a-f0-9]{64}$/u.test(file.digest) ? file.digest : null,
+    bytes: Number.isSafeInteger(file.bytes) && file.bytes >= 0 && file.bytes <= RESPONSE_FILE_LIMIT ? file.bytes : null,
+  };
+}
+
 // Exports are operator-facing summaries, not a copy of a saved options object.
 export function reviewOptions(options) {
   if (!options || typeof options !== "object" || Array.isArray(options)) return null;
@@ -1566,16 +1680,10 @@ export function reviewOptions(options) {
     if (isReviewOption(key, options[key])) result[key] = options[key];
   }
   if (typeof options.dispute === "boolean") result.dispute = options.dispute;
-  const file = options.response_file;
-  if (result.response === "file" && file && typeof file === "object" && !Array.isArray(file)) {
-    // The producer records a basename, digest and byte count only. Reject
-    // paths from other platforms as well as inconsistent metadata types.
-    result.response_file = {
-      name: typeof file.name === "string" && file.name.length <= 200 && !/[\\/]/u.test(file.name) ? file.name : null,
-      digest: typeof file.digest === "string" && /^sha256:[a-f0-9]{64}$/u.test(file.digest) ? file.digest : null,
-      bytes: Number.isSafeInteger(file.bytes) && file.bytes >= 0 && file.bytes <= RESPONSE_FILE_LIMIT ? file.bytes : null,
-    };
-  }
+  const responseFile = result.response === "file" ? fileRecord(options.response_file) : null;
+  if (responseFile) result.response_file = responseFile;
+  const policyFile = fileRecord(options.policy_file);
+  if (policyFile) result.policy_file = policyFile;
   return result;
 }
 
@@ -1618,6 +1726,7 @@ export function summarizeRunData(manifest, report, proof, artifacts_unreadable =
     requested_settings: Object.fromEntries(["response", "domain", "fault", "prove", "dispute"].map(
       key => [key, settings?.[key] ?? null])),
     response_file_digest: settings?.response_file?.digest ?? null,
+    policy_file_digest: settings?.policy_file?.digest ?? null,
     stages,
     policy_id: report.stages?.decide?.policy_id ?? null,
     action_id: report.stages?.act?.action_id ?? null,
@@ -1662,6 +1771,7 @@ const COMPARISON_NOTES = [
 const COMPARED_FIELDS = [
   "requested_settings",
   "response_file_digest",
+  "policy_file_digest",
   "domain",
   "flow",
   "stages",
@@ -1913,6 +2023,10 @@ export function printHuman(report, bundleDir = null) {
   if (responseFile && typeof responseFile === "object") {
     lines.push(`response_file: ${printable(responseFile.name)} ${printable(responseFile.digest)}`);
   }
+  const policyFile = report.requested_options?.policy_file;
+  if (policyFile && typeof policyFile === "object") {
+    lines.push(`policy_file: ${printable(policyFile.name)} ${printable(policyFile.digest)}`);
+  }
   const failedRules = failedRuleIds(report.stages.decide);
   if (failedRules !== null) lines.push(`decide_failed_rules: ${failedRules}`);
   const act = report.stages.act ?? {};
@@ -1935,7 +2049,7 @@ export function printHuman(report, bundleDir = null) {
  * exits 2 even when the runtime is broken, and costs no interpreter spawns.
  *
  * @param {string[]} args
- * @returns {{responseName: "pass"|"fail", fault: string, forceDispute: boolean, asJson: boolean, proveMode: string, domain: string}}
+ * @returns {{responseName: "pass"|"fail"|"file", responseFile: string|null, policyFile: string|null, fault: string, forceDispute: boolean, asJson: boolean, proveMode: string, domain: string, requirePass: boolean}}
  */
 export function parseDemoOptions(args) {
   validateDemoArgs(args);
@@ -1943,6 +2057,7 @@ export function parseDemoOptions(args) {
   if (responseFile !== null && has(args, "--response")) {
     throw new UsageError("Choose either --response or --response-file, not both");
   }
+  const policyFile = option(args, "--policy-file", null);
   const responseName = responseFile !== null ? "file" : option(args, "--response", "pass");
   if (responseName !== "pass" && responseName !== "fail" && responseName !== "file") {
     throw new UsageError("--response must be pass or fail");
@@ -1957,6 +2072,7 @@ export function parseDemoOptions(args) {
   }
   const forceDispute = has(args, "--dispute");
   const asJson = has(args, "--json");
+  const requirePass = has(args, "--require-pass");
   const proveMode = option(args, "--prove", "simulate");
   if (!PROVE_MODES.has(proveMode)) {
     throw new UsageError("--prove must be simulate or rail");
@@ -1964,11 +2080,11 @@ export function parseDemoOptions(args) {
   if (proveMode === "rail" && NO_RECEIPT_FAULTS[domain].includes(fault)) {
     throw new UsageError(`fault ${fault} produces no settlement receipt, so --prove rail has no same-case evidence; use --prove simulate`);
   }
-  return { responseName, responseFile, fault, forceDispute, asJson, proveMode, domain };
+  return { responseName, responseFile, policyFile, fault, forceDispute, asJson, proveMode, domain, requirePass };
 }
 
 /**
- * Read a caller's response file under the testbench's own input contract, so
+ * Read a caller's response or policy file under the testbench's own input contract, so
  * an input it would refuse is a usage error (exit 2) before any stage runs or
  * any case is written: a regular file read through a nonblocking descriptor
  * (a named pipe cannot hold the reader open), at most RESPONSE_FILE_LIMIT
@@ -1976,20 +2092,21 @@ export function parseDemoOptions(args) {
  * echo file content. Returns the exact bytes decide will evaluate.
  *
  * @param {string} path
+ * @param {string} [flag] The option to name in errors.
  * @returns {{bytes: Buffer, name: string, digest: string}}
  */
-export function readResponseFile(path) {
+export function readResponseFile(path, flag = "--response-file") {
   let fd;
   try {
     fd = openSync(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
   } catch (error) {
-    throw new UsageError(`--response-file cannot be read (${error.code ?? "read error"}): ${path}`);
+    throw new UsageError(`${flag} cannot be read (${error.code ?? "read error"}): ${path}`);
   }
   let bytes;
   try {
     const stat = fstatSync(fd);
-    if (!stat.isFile()) throw new UsageError(`--response-file must name a regular file: ${path}`);
-    const tooLarge = () => new UsageError(`--response-file exceeds the decide stage's ${RESPONSE_FILE_LIMIT}-byte input limit`);
+    if (!stat.isFile()) throw new UsageError(`${flag} must name a regular file: ${path}`);
+    const tooLarge = () => new UsageError(`${flag} exceeds the decide stage's ${RESPONSE_FILE_LIMIT}-byte input limit`);
     if (stat.size > RESPONSE_FILE_LIMIT) throw tooLarge();
     const buffer = Buffer.alloc(RESPONSE_FILE_LIMIT + 1);
     let size = 0;
@@ -2002,27 +2119,27 @@ export function readResponseFile(path) {
     bytes = Buffer.from(buffer.subarray(0, size));
   } catch (error) {
     if (error instanceof UsageError) throw error;
-    throw new UsageError(`--response-file cannot be read (${error.code ?? "read error"}): ${path}`);
+    throw new UsageError(`${flag} cannot be read (${error.code ?? "read error"}): ${path}`);
   } finally {
     closeSync(fd);
   }
   if (BYTE_ORDER_MARKS.some((mark) => mark.every((byte, index) => bytes[index] === byte))) {
-    throw new UsageError("--response-file starts with a byte order mark; the decide stage requires UTF-8 JSON without one");
+    throw new UsageError(`${flag} starts with a byte order mark; the decide stage requires UTF-8 JSON without one`);
   }
   let text;
   try {
     text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
-    throw new UsageError("--response-file is not valid UTF-8");
+    throw new UsageError(`${flag} is not valid UTF-8`);
   }
   let value;
   try {
     value = JSON.parse(text);
   } catch {
-    throw new UsageError("--response-file does not contain valid JSON");
+    throw new UsageError(`${flag} does not contain valid JSON`);
   }
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new UsageError("--response-file must contain one JSON object");
+    throw new UsageError(`${flag} must contain one JSON object`);
   }
   return {
     bytes,
@@ -2039,10 +2156,12 @@ export function readResponseFile(path) {
  * @returns {Promise<DemoResult>}
  */
 export async function runDemo(args = [], options = {}) {
-  const { responseName, responseFile, fault, forceDispute, asJson, proveMode, domain } = parseDemoOptions(args);
+  const { responseName, responseFile, policyFile, fault, forceDispute, asJson, proveMode, domain } = parseDemoOptions(args);
   // Read before any stage or provenance probe: an input the decide stage would
   // refuse is a usage error that writes nothing.
   const responseInput = responseFile === null ? null : readResponseFile(responseFile);
+  const policyInput = policyFile === null ? null : readResponseFile(policyFile, "--policy-file");
+  const fileMetadata = (input) => ({ name: input.name, digest: input.digest, bytes: input.bytes.length });
   const childTimeoutMs = options.childTimeoutMs ?? resolveChildTimeoutMs();
   const runner = options.runner ?? ((command, args, opts = {}) =>
     runCapture(command, args, { timeout: childTimeoutMs, ...opts }));
@@ -2074,7 +2193,8 @@ export async function runDemo(args = [], options = {}) {
       response: responseName,
       ...(responseInput === null
         ? {}
-        : { response_file: { name: responseInput.name, digest: responseInput.digest, bytes: responseInput.bytes.length } }),
+        : { response_file: fileMetadata(responseInput) }),
+      ...(policyInput === null ? {} : { policy_file: fileMetadata(policyInput) }),
       domain,
       fault,
       prove: proveMode,
@@ -2109,27 +2229,33 @@ export async function runDemo(args = [], options = {}) {
     });
     return { report, manifest: persisted.manifest, bundleDir: persisted.bundleDir, exitCode, asJson };
   };
-  // A response file is evaluated from a private copy of the exact bytes that
+  // Caller files are evaluated from private copies of the exact bytes that
   // were checked and digested, so a later edit of the original cannot change
   // what decide sees.
-  let responseScratch = null;
+  let inputScratch = null;
   try {
     let decide;
     try {
+      let policyPath;
+      if (responseInput !== null || policyInput !== null) inputScratch = mkdtempSync(join(tmpdir(), "aas-response-"));
       if (responseInput !== null) {
-        responseScratch = mkdtempSync(join(tmpdir(), "aas-response-"));
-        responsePath = join(responseScratch, "response.json");
+        responsePath = join(inputScratch, "response.json");
         writeFileSync(responsePath, responseInput.bytes);
+      }
+      if (policyInput !== null) {
+        policyPath = join(inputScratch, "policy.json");
+        writeFileSync(policyPath, policyInput.bytes);
       }
       decide = await (options.runDecideFn ?? runDecide)(responsePath, {
         depsDir: paths.deps,
         fixturesDir: paths.fixtures,
         runner,
         domain,
+        ...(policyPath === undefined ? {} : { policyPath }),
         ...(options.python ? { python: options.python } : {}),
       });
     } finally {
-      if (responseScratch !== null) rmSync(responseScratch, { recursive: true, force: true });
+      if (inputScratch !== null) rmSync(inputScratch, { recursive: true, force: true });
     }
     const decideStderr = clipChildStderr(decide.stderr);
     stages.decide = stageRecord(decide.ok ? "passed" : "failed", {
@@ -2926,11 +3052,35 @@ function parseRootArgs(args) {
   return { args: remaining, outputRoot };
 }
 
+function unknownCommand(command) {
+  const near = suggestCommand(command);
+  return new UsageError(`Unknown command: ${command}${near === null ? "" : `. Did you mean ${near}?`}`);
+}
+
 export async function main(argv = process.argv.slice(2), options = {}) {
   const command = argv[0] ?? "help";
   const asJson = has(argv, "--json");
-  if (isHelpToken(command) || (command === "demo" && demoRequestsHelp(argv.slice(1)))) {
-    printHelp();
+  if (isHelpToken(command)) {
+    const [topic, ...rest] = argv.slice(1);
+    try {
+      if (rest.length > 0) throw new UsageError("Usage: aas help [command | --all]");
+      if (topic === undefined) process.stdout.write(overviewText());
+      else if (topic === "--all") process.stdout.write(helpText());
+      else if (topic === "desk") process.stdout.write(`${(await import("./operator-desk.mjs")).deskHelp()}\n`);
+      else if (helpCommands().includes(topic)) process.stdout.write(commandHelp(topic));
+      else throw unknownCommand(topic);
+      process.exitCode = 0;
+    } catch (error) {
+      writeCliError(error, { asJson, usage: true });
+      process.exitCode = 2;
+    }
+    return;
+  }
+  // `aas <command> --help` works for every command. Only demo reads the flag
+  // after other options, because it knows which of its options take a value.
+  if (helpCommands().includes(command)
+    && (isHelpFlag(argv[1]) || (command === "demo" && demoRequestsHelp(argv.slice(1))))) {
+    process.stdout.write(commandHelp(command));
     process.exitCode = 0;
     return;
   }
@@ -3069,16 +3219,16 @@ export async function main(argv = process.argv.slice(2), options = {}) {
     return;
   }
   if (command !== "demo") {
-    writeCliError(new UsageError(`Unknown command: ${command}`), { asJson, usage: true });
-    if (!asJson) printHelp(process.stderr);
+    writeCliError(unknownCommand(command), { asJson, usage: true });
     process.exitCode = 2;
     return;
   }
   try {
     const demoOptions = parseDemoOptions(argv.slice(1));
-    // A refused response file is a usage error even on a broken runtime, and
+    // A refused input file is a usage error even on a broken runtime, and
     // costs no interpreter probe. runDemo reads and digests it again for use.
     if (demoOptions.responseFile !== null) readResponseFile(demoOptions.responseFile);
+    if (demoOptions.policyFile !== null) readResponseFile(demoOptions.policyFile, "--policy-file");
     assertFullStackNodeVersion(
       options.nodeVersion === undefined ? {} : { version: options.nodeVersion },
     );
@@ -3086,7 +3236,8 @@ export async function main(argv = process.argv.slice(2), options = {}) {
     const result = await runDemo(argv.slice(1), { ...(python ? { python } : {}) });
     if (asJson) process.stdout.write(`${JSON.stringify(result.report, null, 2)}\n`);
     else printHuman(result.report, result.bundleDir);
-    process.exitCode = result.exitCode;
+    const denied = demoOptions.requirePass && result.report.stages.decide.status !== "passed";
+    process.exitCode = result.exitCode || (denied ? 1 : 0);
   } catch (error) {
     const usage = error instanceof UsageError;
     writeCliError(error, { asJson, usage });
