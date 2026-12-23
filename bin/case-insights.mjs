@@ -104,10 +104,10 @@ function compareDays(rows, dates) {
   return {earlier, later, change_points};
 }
 
-function rateLimit(measure, value) {
+function rateLimit(measure, value, flag) {
   if (!Object.hasOwn(CASE_MEASURES, measure) || !/^(?:0|[1-9]\d?|100)(?:\.\d{1,2})?$/.test(value)
       || Number(value) > 100) {
-    throw new UsageError('Use --max-rate with a known measure and 0 to 100 percent (up to two decimal places).');
+    throw new UsageError('Use ' + flag + ' with a known measure and a limit from 0 to 100 (up to two decimal places).');
   }
   return {measure, limit_percent: Number(value)};
 }
@@ -116,11 +116,12 @@ export function runInsights(args, outputRoot) {
   const opt={}, seen=new Set();
   let clean=false;
   let pages=1;
-  const caps = [];
+  const caps = [], increases = [];
+  let minimum;
   let component, dates, domain, revision, policy;
   for(let i=0;i<args.length;i++){
     const k=args[i];
-    if(seen.has(k) && k !== '--max-rate' && k !== '--select')throw new UsageError('Repeated insights option');
+    if(seen.has(k) && !['--max-rate', '--max-increase', '--select'].includes(k))throw new UsageError('Repeated insights option');
     seen.add(k);
     if(k==='--json' || k==='--by-domain' || k==='--action-outcomes') continue;
     if (k === '--compare-days' || k === '--compare-periods') {
@@ -158,10 +159,17 @@ export function runInsights(args, outputRoot) {
       }
       continue;
     }
-    if (k === '--max-rate') {
-      const cap = rateLimit(args[++i], args[++i]);
-      if (caps.some(item => item.measure === cap.measure)) throw new UsageError('Use one limit per measure.');
-      caps.push(cap);
+    if (k === '--min-sample') {
+      const value = args[++i];
+      if (!/^[1-9]\d{0,2}$/.test(value) || Number(value) > 500) throw new UsageError('Choose 1 to 500 eligible cases.');
+      minimum = Number(value);
+      continue;
+    }
+    if (k === '--max-rate' || k === '--max-increase') {
+      const cap = rateLimit(args[++i], args[++i], k);
+      const group = k === '--max-rate' ? caps : increases;
+      if (group.some(item => item.measure === cap.measure)) throw new UsageError('Use one limit of each kind per measure.');
+      group.push(cap);
       continue;
     }
     if(k==='--by-revision'){
@@ -170,7 +178,7 @@ export function runInsights(args, outputRoot) {
       continue;
     }
     if(k==='--require-readable'){clean=true;continue;}
-    if(!['--before','--limit','--pages'].includes(k) || i+1===args.length) throw new UsageError('Usage: aas insights [--select id ...] [--rate-policy ID] [--before id] [--limit 1..50] [--pages 1..10] [--compare-days earlier later | --compare-periods start end start end] [--rate-revision component sha] [--max-rate measure percent] [--action-outcomes] [--by-domain] [--by-revision component] [--require-readable] [--json]');
+    if(!['--before','--limit','--pages'].includes(k) || i+1===args.length) throw new UsageError('Usage: aas insights [--select id ...] [--rate-policy ID] [--before id] [--limit 1..50] [--pages 1..10] [--compare-days earlier later | --compare-periods start end start end] [--rate-revision component sha] [--max-rate measure percent] [--max-increase measure points] [--min-sample N] [--action-outcomes] [--by-domain] [--by-revision component] [--require-readable] [--json]');
     const v=args[++i];
     if(k==='--before'){ if(!isValidRunId(v)||v.length>255)throw new UsageError('Invalid cursor'); opt.before=v;}
     if(k==='--limit'){ if(!/^[1-9]\d?$/.test(v)||Number(v)>50)throw new UsageError('Invalid limit'); opt.limit=Number(v);}
@@ -182,9 +190,10 @@ export function runInsights(args, outputRoot) {
   if (opt.selected && ['--before', '--limit', '--pages'].some(key => seen.has(key))) {
     throw new UsageError('Cannot paginate an explicit selection.');
   }
-  if (policy && !caps.length) throw new UsageError('--rate-policy requires --max-rate.');
-  if (revision && !caps.length) throw new UsageError('--rate-revision requires --max-rate.');
-  if (domain && !caps.length) throw new UsageError('--rate-domain requires --max-rate.');
+  if (increases.length && !dates) throw new UsageError('--max-increase requires a UTC comparison.');
+  if ((policy || revision || domain || minimum) && !caps.length && !increases.length) {
+    throw new UsageError('Rate filters and --min-sample require --max-rate or --max-increase.');
+  }
   const page=listCasePage({outputRoot,...opt}, pages);
   const report=analyzePage(page, {includeActions:seen.has('--action-outcomes')});
   if (opt.selected) {
@@ -213,12 +222,27 @@ export function runInsights(args, outputRoot) {
   if(pages > 1) report.limitations='Rates use the recorded inputs for each measure. Repeated IDs are grouped across the selected window.';
   if (dates) report.day_comparison = compareDays(page.cases, dates);
   const decisions = [];
+  const matches = row => (!domain || domainOf(row) === domain) &&
+    (!policy || row.policy_id === policy) && (!revision || revisionOf(row, revision.component) === revision.commit);
+  const filters = {domain, ...(policy && {policy_id:policy}), ...(revision && {revision})};
+  if (increases.length) {
+    const scoped = compareDays(page.cases.filter(matches), dates);
+    report.max_increases = increases.map(({measure, limit_percent:limit_points}) => {
+      const earlier = scoped.earlier.measures[measure], later = scoped.later.measures[measure];
+      const product = earlier.denominator * later.denominator;
+      const delta = later.numerator * earlier.denominator - earlier.numerator * later.denominator;
+      const shortfall = minimum && {earlier:Math.max(0, minimum - earlier.denominator),
+        later:Math.max(0, minimum - later.denominator)};
+      // Compare integer cross-products before rounding either rate for display.
+      const decision = !product ? 'no-data' : shortfall?.earlier || shortfall?.later ? 'insufficient'
+        : delta * 10000 > Math.round(limit_points * 100) * product ? 'exceeded' : 'within';
+      return {measure, limit_points, ...filters, earlier, later, change_points:scoped.change_points[measure],
+        ...(minimum && {min_sample:minimum, sample_shortfall:shortfall}), decision};
+    });
+  }
   if (caps.length) {
     const selected = report.day_comparison?.later;
-    const population = page.cases.filter(row => (!domain || domainOf(row) === domain) &&
-      (!policy || row.policy_id === policy) &&
-      (!revision || revisionOf(row, revision.component) === revision.commit) &&
-      (!selected || inPeriod(row, dates[1])));
+    const population = page.cases.filter(row => matches(row) && (!selected || inPeriod(row, dates[1])));
     for (const cap of caps) {
       const counted_run_ids = [], excluded_run_ids = [];
       for (const row of population) {
@@ -231,8 +255,9 @@ export function runInsights(args, outputRoot) {
       const maximum_count = observed.denominator
         ? Math.floor(Math.round(cap.limit_percent * 100) * observed.denominator / 10000) : null;
       const excess_count = maximum_count === null ? null : Math.max(0, observed.numerator - maximum_count);
-      const decision = excess_count === null ? 'no-data' : excess_count ? 'exceeded' : 'within';
-      decisions.push({...cap, domain, ...(policy && {policy_id:policy}), ...(revision && {revision}),
+      const shortfall = minimum && Math.max(0, minimum - observed.denominator);
+      const decision = excess_count === null ? 'no-data' : shortfall ? 'insufficient' : excess_count ? 'exceeded' : 'within';
+      decisions.push({...cap, ...filters, ...(minimum && {min_sample:minimum, sample_shortfall:shortfall}),
         scope: selected ? periodLabel(selected) : 'window', observed, decision,
         maximum_count, excess_count, counted_run_ids, excluded_run_ids});
     }
@@ -240,7 +265,7 @@ export function runInsights(args, outputRoot) {
     else report.max_rates = decisions;
   }
   const readable = report.scanned>0 && report.coverage.numerator===report.scanned && !report.readable_cases_with_unreadable_stage;
-  const passed = (!clean || readable) && decisions.every(item => item.decision === 'within');
+  const passed = (!clean || readable) && [...decisions, ...report.max_increases ?? []].every(item => item.decision === 'within');
   if(seen.has('--json')) console.log(JSON.stringify({ok:passed, ...report},null,2));
   else {
     const scope = opt.selected ? 'selected IDs' : pages > 1 ? 'up to '+pages+' pages' : 'one page';
@@ -256,7 +281,12 @@ export function runInsights(args, outputRoot) {
           + ' (' + (points === null ? 'no comparison' : points + ' percentage points') + ')');
       }
     }
+    for (const change of report.max_increases ?? []) {
+      console.log('Rate increase: ' + change.measure + ' (maximum ' + change.limit_points + ' points): '
+        + change.decision + ' ' + JSON.stringify(change));
+    }
     for (const cap of decisions) {
+      if (minimum) console.log('Minimum sample: ' + minimum + ', shortfall: ' + cap.sample_shortfall);
       const {scope, observed, decision} = cap;
       if (policy) console.log('Rate policy: ' + JSON.stringify(policy));
       if (revision) console.log('Rate revision: ' + revision.component + ' ' + revision.commit);

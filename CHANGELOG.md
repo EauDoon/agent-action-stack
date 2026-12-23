@@ -8,6 +8,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Limit changes in rates between UTC periods and require enough eligible cases for each rate decision.
+
 - Summarize a named handoff and apply rate ceilings to an exact policy ID.
 
 - Compare saved cases over two UTC periods and check rate ceilings for one recorded component revision.
