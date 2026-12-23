@@ -16,9 +16,9 @@ import { demoFaults, faultOptions, stageDetailsModel, validatedRunSettings, scen
 import { compareRuns, DEMO_FAULTS_BY_DOMAIN, exportRunBundle, runDemo, selectPython } from "../bin/aas.mjs";
 
 const provenance = [
-  { name: "constitutional-agent-testbench", repository: "https://github.com/EauDoon/constitutional-agent-testbench.git", commit: "a7a51907eaaab68a52b66edef28b3ee0fcb3ff97", detached: true, clean: true, entrypoints: [] },
-  { name: "consequence-rail", repository: "https://github.com/EauDoon/consequence-rail.git", commit: "d1bacc66618591231270902b657ffaa752954ee6", detached: true, clean: true, entrypoints: [] },
-  { name: "mandatebound", repository: "https://github.com/EauDoon/mandatebound.git", commit: "468fce7e0d4dcc1e86bad07a469b3d9217914bb0", detached: true, clean: true, entrypoints: [] },
+  { name: "constitutional-agent-testbench", repository: "https://github.com/EauDoon/constitutional-agent-testbench.git", commit: "942186bec517d71b896fffd37b5e1cfd420f6028", detached: true, clean: true, entrypoints: [] },
+  { name: "consequence-rail", repository: "https://github.com/EauDoon/consequence-rail.git", commit: "56814c2a25aa415ee42c7c532189315089fdf370", detached: true, clean: true, entrypoints: [] },
+  { name: "mandatebound", repository: "https://github.com/EauDoon/mandatebound.git", commit: "9ed3ae86fcf8421484ad657cfd5418bec9a738bf", detached: true, clean: true, entrypoints: [] },
 ];
 
 function requestServer(server, path, { method = "GET", headers = {}, body = null } = {}) {
