@@ -596,3 +596,47 @@ test('rate diagnostics use exact allowed counts and identify only the measured r
   assert.equal(run('66.67').excess_count,0);
   assert.equal(run('100','03').excess_count,null);
 });
+
+test('limit a rate to a recorded policy without changing the scanned window', t => {
+  const root = mkdtempSync(join(tmpdir(), 'aas-policy-limit-'));
+  t.after(() => rmSync(root, {recursive:true, force:true}));
+  for (let i = 0; i < 10; i++) {
+    const id = 'run-' + i;
+    writeCase(root, id, {exit_code:Number(i === 9)});
+    const file = join(root, 'runs', id, 'report.json');
+    const report = JSON.parse(readFileSync(file));
+    report.stages.decide.policy_id = i === 9 ? 'demo' : i ? 'demo2' : 'Demo';
+    writeFileSync(file, JSON.stringify(report));
+  }
+  const run = (...args) => spawnSync(process.execPath, [cli, 'insights', '--root', root, '--json', ...args]);
+  const cap = ['--max-rate', 'nonzero_exit', '10'];
+  assert.equal(run(...cap).status, 0);
+  const limited = run(...cap, '--rate-policy', 'demo');
+  assert.equal(limited.status, 1);
+  const data = JSON.parse(limited.stdout);
+  assert.equal(data.max_rate.policy_id, 'demo');
+  assert.deepEqual(data.max_rate.observed, {numerator:1, denominator:1, percent:100});
+  assert.equal(data.scanned, 10);
+  assert.equal(run(...cap, '--rate-policy', 'Demo').status, 0);
+  assert.equal(JSON.parse(run(...cap, '--rate-policy', 'absent').stdout).max_rate.decision, 'no-data');
+  assert.equal(run('--rate-policy', 'demo').status, 2);
+  assert.equal(run(...cap, '--rate-policy', ' ').status, 2);
+});
+
+test('summarize just a named handoff and retain missing IDs in coverage', t => {
+  const root = mkdtempSync(join(tmpdir(), 'aas-handoff-insights-'));
+  t.after(() => rmSync(root, {recursive:true, force:true}));
+  for (const id of ['a','b','c']) writeCase(root, id, {exit_code:Number(id === 'b')});
+  const ids = ['--select','c','--select','missing','--select','a'];
+  const run = (...args) => spawnSync(process.execPath, [cli,'insights','--root',root,'--json',...ids,...args]);
+  const result = run('--require-readable');
+  assert.equal(result.status, 1);
+  const data = JSON.parse(result.stdout);
+  assert.deepEqual(data.selected, ['c','missing','a']);
+  assert.deepEqual(data.unreadable, ['missing']);
+  assert.deepEqual([data.scanned,data.readable,data.next_cursor], [3,2,null]);
+  assert.equal(data.measures.nonzero_exit.numerator, 0);
+  for (const extra of [['--select','a'],['--select'],['--limit','25'],['--pages','1'],['--before','d']]) {
+    assert.equal(run(...extra).status, 2);
+  }
+});
