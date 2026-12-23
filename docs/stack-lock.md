@@ -107,7 +107,15 @@ caller-pinned CasePack checkpoint trust snapshots using its existing strict key
 validator. Ordinary valid evidence retains the same format; neither update
 rewrites old artifacts.
 
-Since 0.3.0 the pins are the component releases of 2026-10-09: Consequence Rail
+The current pins are Consequence Rail 0.4.0, MandateBound 2.1.0, and
+Constitutional Agent Testbench 0.6.0, each at its release merge commit. Rail
+0.4.0 adds features the stack does not call and changes no artifact format.
+MandateBound 2.1.0 changes how AP2 evidence resolves, which the stack does not
+use, and moves its `fast-uri` dependency from 3.1.8 to 3.1.9, past a published
+advisory. Cases saved under the previous pins still replay:
+`fixtures/v0.3.0-pins-disputed-review.json` holds one.
+
+From 0.3.0 to 2.9.0 the pins were the component releases of 2026-10-09: Consequence Rail
 0.3.0, MandateBound 2.0.0, and Constitutional Agent Testbench 0.6.0, each at
 its release merge commit. Rail 0.3.0 also binds a receipt's outcome and
 configured postcondition result to the terminal `CLOSED` event for every bundle
