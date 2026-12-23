@@ -123,7 +123,7 @@ export function runInsights(args, outputRoot) {
     const k=args[i];
     if(seen.has(k) && !['--max-rate', '--max-increase', '--select'].includes(k))throw new UsageError('Repeated insights option');
     seen.add(k);
-    if(k==='--json' || k==='--by-domain' || k==='--action-outcomes') continue;
+    if(k==='--json' || k==='--by-domain' || k==='--action-outcomes' || k==='--require-consistent-actions') continue;
     if (k === '--compare-days' || k === '--compare-periods') {
       if (dates) throw new UsageError('Choose one UTC comparison.');
       const start = args[++i], end = k === '--compare-days' ? start : args[++i];
@@ -178,7 +178,7 @@ export function runInsights(args, outputRoot) {
       continue;
     }
     if(k==='--require-readable'){clean=true;continue;}
-    if(!['--before','--limit','--pages'].includes(k) || i+1===args.length) throw new UsageError('Usage: aas insights [--select id ...] [--rate-policy ID] [--before id] [--limit 1..50] [--pages 1..10] [--compare-days earlier later | --compare-periods start end start end] [--rate-revision component sha] [--max-rate measure percent] [--max-increase measure points] [--min-sample N] [--action-outcomes] [--by-domain] [--by-revision component] [--require-readable] [--json]');
+    if(!['--before','--limit','--pages'].includes(k) || i+1===args.length) throw new UsageError('Usage: aas insights [--select id ...] [--rate-policy ID] [--before id] [--limit 1..50] [--pages 1..10] [--compare-days earlier later | --compare-periods start end start end] [--rate-revision component sha] [--max-rate measure percent] [--max-increase measure points] [--min-sample N] [--action-outcomes] [--require-consistent-actions] [--by-domain] [--by-revision component] [--require-readable] [--json]');
     const v=args[++i];
     if(k==='--before'){ if(!isValidRunId(v)||v.length>255)throw new UsageError('Invalid cursor'); opt.before=v;}
     if(k==='--limit'){ if(!/^[1-9]\d?$/.test(v)||Number(v)>50)throw new UsageError('Invalid limit'); opt.limit=Number(v);}
@@ -195,7 +195,8 @@ export function runInsights(args, outputRoot) {
     throw new UsageError('Rate filters and --min-sample require --max-rate or --max-increase.');
   }
   const page=listCasePage({outputRoot,...opt}, pages);
-  const report=analyzePage(page, {includeActions:seen.has('--action-outcomes')});
+  const requireActions = seen.has('--require-consistent-actions');
+  const report=analyzePage(page, {includeActions:requireActions || seen.has('--action-outcomes')});
   if (opt.selected) {
     report.selected = opt.selected;
     report.limitations = 'Only the selected saved cases. Unreadable IDs do not contribute to rates.';
@@ -265,7 +266,12 @@ export function runInsights(args, outputRoot) {
     else report.max_rates = decisions;
   }
   const readable = report.scanned>0 && report.coverage.numerator===report.scanned && !report.readable_cases_with_unreadable_stage;
-  const passed = (!clean || readable) && [...decisions, ...report.max_increases ?? []].every(item => item.decision === 'within');
+  if (requireActions) {
+    const {divergent, incomplete, missing_id} = report.action_summary;
+    report.consistent_actions = readable && !divergent.length && !incomplete.length && !missing_id.length;
+  }
+  const passed = (!clean || readable) && report.consistent_actions !== false &&
+    [...decisions, ...(report.max_increases ?? [])].every(item => item.decision === 'within');
   if(seen.has('--json')) console.log(JSON.stringify({ok:passed, ...report},null,2));
   else {
     const scope = opt.selected ? 'selected IDs' : pages > 1 ? 'up to '+pages+' pages' : 'one page';
@@ -306,6 +312,7 @@ export function runInsights(args, outputRoot) {
     console.log('UTC days: '+JSON.stringify(report.days_utc)+'; undated: '+report.missing_canonical_timestamp);
     console.log('Recorded component revision counts: '+JSON.stringify(report.recorded_component_revision_counts));
     console.log('Repeated action ID groups: '+JSON.stringify(report.repeated_action_id_groups));
+    if (requireActions) console.log('Consistent actions: ' + (report.consistent_actions ? 'yes' : 'no'));
     if (report.action_summary) console.log('Distinct action IDs: '+JSON.stringify(report.action_summary));
     for (const group of report.action_outcomes ?? []) {
       console.log('Action from '+group.reference+' ('+group.status+'): '+JSON.stringify(group.outcomes)+' unknown='+JSON.stringify(group.unknown));

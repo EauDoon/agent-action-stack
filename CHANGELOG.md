@@ -8,6 +8,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Check all supported fields when comparing restored cases and require consistent outcomes across recorded action IDs.
+
 - Limit changes in rates between UTC periods and require enough eligible cases for each rate decision.
 
 - Summarize a named handoff and apply rate ceilings to an exact policy ID.

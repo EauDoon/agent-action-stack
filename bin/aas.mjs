@@ -349,13 +349,13 @@ Usage:
   aas verify --select run-id [--select run-id ...] [--root output-dir] [--require-verified] [--json]
   aas inspect <run-id> [--root output-dir] [--json|--markdown]
   aas runs [--root output-dir] [--json]
-  aas insights [--root output-dir] [--select run-id ...] [--rate-policy ID] [--max-increase measure points] [--min-sample N] [--before run-id] [--limit 1..50] [--pages 1..10] [--compare-days earlier later | --compare-periods start end start end] [--rate-revision component sha] [--max-rate measure percent [--rate-domain refund|inventory|unknown]] [--action-outcomes] [--by-domain] [--by-revision component] [--require-readable] [--json]
+  aas insights [--root output-dir] [--select run-id ...] [--rate-policy ID] [--max-increase measure points] [--min-sample N] [--before run-id] [--limit 1..50] [--pages 1..10] [--compare-days earlier later | --compare-periods start end start end] [--rate-revision component sha] [--max-rate measure percent [--rate-domain refund|inventory|unknown]] [--action-outcomes] [--require-consistent-actions] [--by-domain] [--by-revision component] [--require-readable] [--json]
   aas desk help
   aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--select run-id ...] [--policy-id ID] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--day YYYY-MM-DD|undated | --between-days start end] [--attention reason] [--revision component sha|missing|invalid|conflicting] [--measure name] [--sample counted|eligible|excluded] [--unreadable-stage any|decide|act|prove] [--same-action-as run-id] [--search text] [--json]
-  aas compare <run-id> <run-id> [--require-same field] [--require-present field] [--root output-dir] [--against-root output-dir] [--json|--markdown]
-  aas compare --pair-page 1..25 [--before run-id] --against-root output-dir [--root output-dir] [--allow-change field] [--json|--markdown]
-  aas compare --pair <run-id> [--pair <run-id> ...] --against-root output-dir [--root output-dir] [--require-same field] [--require-present field] [--json|--markdown]
-  aas compare <reference> --against run-id [--against run-id ...] [--require-same field] [--require-present field] [--root output-dir] [--against-root output-dir] [--json|--markdown]
+  aas compare <run-id> <run-id> [--require-identical | --require-same field] [--require-present field] [--root output-dir] [--against-root output-dir] [--json|--markdown]
+  aas compare --pair-page 1..25 [--before run-id] --against-root output-dir [--root output-dir] [--require-identical | --allow-change field] [--json|--markdown]
+  aas compare --pair <run-id> [--pair <run-id> ...] --against-root output-dir [--root output-dir] [--require-identical | --require-same field] [--require-present field] [--json|--markdown]
+  aas compare <reference> --against run-id [--against run-id ...] [--require-identical | --require-same field] [--require-present field] [--root output-dir] [--against-root output-dir] [--json|--markdown]
   aas prune --keep <n> [--root output-dir] [--dry-run] [--json]
   aas doctor [--for demo|replay] [--json]
   aas --version [--json]
@@ -411,6 +411,8 @@ Options:
   --max-rate MEASURE PCT   Limit one measure, repeat for distinct measures (later day if comparing)
   --rate-domain DOMAIN     Apply the rate limit to one domain in the same window or later day
   --by-domain              insights: show rates and requested day comparisons per domain
+  --require-consistent-actions
+                           Require readable cases with action IDs and one known outcome per ID
   --require-readable       insights: fail on empty, unreadable or damaged pages
   --pages 1..10            Combine pages for cases, insights or verify --all (default: 1)
   --select run-id          List, summarize or verify 1 to 50 distinct cases in the given order
@@ -444,6 +446,7 @@ Options:
   --against run-id         Compare up to 25 distinct saved cases with one reference
   --against-root PATH      Read comparison targets from a second saved store
   --require-present field  Fail on missing scalar metadata on either side (repeatable)
+  --require-identical      Fail if any compared field or recorded component differs
   --require-same field     Fail on a changed comparison field, e.g. exit_code (repeatable)
   --markdown               Print the readable Markdown form (compare, inspect)
   --json                   Print machine-readable JSON
@@ -2399,6 +2402,7 @@ async function runCompareCommand(args, { asJson, outputRoot = DEFAULT_PATHS.outp
   const required = new Set();
   const present = new Set();
   const allowed = new Set();
+  let identical = false;
   let pageLimit, before = null, page;
   const scalarFields = COMPARED_FIELDS.filter(field => field !== "requested_settings" && field !== "stages");
   let againstRoot;
@@ -2418,6 +2422,9 @@ async function runCompareCommand(args, { asJson, outputRoot = DEFAULT_PATHS.outp
       const id = args[++i];
       if (before !== null || !isValidRunId(id) || id.startsWith("-") || id.length > 255) throw new UsageError("Invalid comparison cursor.");
       before = id;
+    } else if (token === "--require-identical") {
+      if (identical) throw new UsageError("Use --require-identical once.");
+      identical = true;
     } else if (token === "--allow-change") {
       const field = args[++i];
       if (allowed.has(field) || !(COMPARED_FIELDS.includes(field) || field === "components")) {
@@ -2455,6 +2462,10 @@ async function runCompareCommand(args, { asJson, outputRoot = DEFAULT_PATHS.outp
     } else ids.push(token);
   }
 
+  if (identical) {
+    if (allowed.size || required.size) throw new UsageError("Choose one comparison policy.");
+    for (const field of [...COMPARED_FIELDS, "components"]) required.add(field);
+  }
   if (allowed.size && required.size) throw new UsageError("Choose either --allow-change or --require-same.");
   if (before !== null && !pageLimit) throw new UsageError("Use --before only with --pair-page.");
   const batch = targets.length > 0 || Boolean(pageLimit);
