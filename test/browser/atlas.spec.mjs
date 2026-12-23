@@ -7,7 +7,7 @@ test("the workbench opens a read-only atlas with bookmarkable paths and pinned s
   await page.goto("/");
   const calls = [];
   page.on("request", (r) => calls.push([r.method(), new URL(r.url()).pathname]));
-  await page.getByRole("link", { name: "Explore the evidence atlas" }).click();
+  await page.getByRole("link", { name: "Evidence atlas" }).click();
   await expect(page.getByRole("heading", { name: "Evidence atlas" })).toBeVisible();
 
   for (const { name, commit, expected_entrypoints } of lock.components) {
