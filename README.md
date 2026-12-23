@@ -109,6 +109,13 @@ only the exact policy ID `demo`. Other policies still count toward the overall
 summary. An empty measured group exits 1. Domain and revision filters narrow
 the same group when combined.
 
+For a comparison, try `aas insights --compare-days 2026-02-01 2026-02-02 --max-increase nonzero_exit 5 --min-sample 10`.
+The limit is in percentage points. Each day needs ten eligible cases for this
+measure, after rate filters. Missing denominators, insufficient samples and
+increases above five points exit 1. Equality passes. Combine with `--max-rate`
+to check the later rate too. That absolute limit needs the sample minimum only
+in its own window. Read the full counts even when rounded rates look equal.
+
 ## What's being checked
 
 | Stage | Library | Role |

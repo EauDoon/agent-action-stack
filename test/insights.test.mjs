@@ -640,3 +640,45 @@ test('summarize just a named handoff and retain missing IDs in coverage', t => {
     assert.equal(run(...extra).status, 2);
   }
 });
+
+test('limit exact rate growth within the same cohort on both sides of a comparison', t => {
+  const root = mkdtempSync(join(tmpdir(), 'aas-growth-'));
+  t.after(() => rmSync(root, {recursive:true, force:true}));
+  for (let i = 0; i < 9; i++) writeCase(root, 'run-' + i, {
+    created_at:'2026-02-0' + (i < 3 ? 1 : 2) + 'T00:00:00.000Z',
+    exit_code:Number(i === 0 || (i >= 3 && i < 6))});
+  const run = (...args) => spawnSync(process.execPath, [cli,'insights','--root',root,'--json',...args]);
+  const days = ['--compare-days','2026-02-01','2026-02-02'];
+  const cap = ['--max-increase','nonzero_exit'];
+  const result = run(...days,...cap,'16.66','--max-rate','nonzero_exit','50');
+  assert.equal(result.status, 1);
+  const data = JSON.parse(result.stdout);
+  assert.equal(data.max_rate.decision, 'within');
+  assert.equal(data.max_increases[0].decision, 'exceeded');
+  assert.equal(data.max_increases[0].change_points, 16.67);
+  assert.equal(run(...days,...cap,'16.67').status, 0);
+  assert.equal(run(...days,...cap,'20','--rate-policy','absent').status, 1);
+  assert.equal(run(...cap,'20').status, 2);
+  assert.equal(run(...days,...cap,'10',...cap,'20').status, 2);
+  const small = JSON.parse(run(...days,...cap,'20','--min-sample','4').stdout);
+  assert.deepEqual(small.max_increases[0].sample_shortfall, {earlier:1,later:0});
+  assert.equal(small.ok, false);
+});
+
+test('sample minimum counts only eligible rows, even in a completely readable store', t => {
+  const root = mkdtempSync(join(tmpdir(), 'aas-sample-'));
+  t.after(() => rmSync(root, {recursive:true, force:true}));
+  writeCase(root,'a',{exit_code:null});
+  writeCase(root,'b',{exit_code:0});
+  const run = (...args) => spawnSync(process.execPath, [cli,'insights','--root',root,'--json',...args]);
+  const cap = ['--max-rate','nonzero_exit','0','--require-readable','--min-sample'];
+  const result = run(...cap,'2');
+  assert.equal(result.status, 1);
+  const report = JSON.parse(result.stdout);
+  assert.equal(report.max_rate.sample_shortfall, 1);
+  assert.equal(report.max_rate.decision, 'insufficient');
+  assert.deepEqual(report.max_rate.excluded_run_ids, ['a']);
+  assert.equal(run(...cap,'1').status, 0);
+  for (const v of ['0','501','1.5']) assert.equal(run(...cap,v).status, 2);
+  assert.equal(run('--min-sample','1').status, 2);
+});
