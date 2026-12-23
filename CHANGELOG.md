@@ -355,11 +355,11 @@ included here.
   older runtime before any side effect. Python stays at 3.11 or newer.
 - The three component pins were refreshed to reviewed revisions, with a
   pinned legacy replay fixture (`fixtures/legacy-rail-review.json`) and a
-  component compatibility test in the integration proof (9449bd3, #87). The
+  component compatibility test in the integration proof (1f2bef0, #87). The
   current pins are in `stack-lock.json` and `docs/release-readiness.md`.
 - The pins then moved to the component releases of 2026-10-09, each at its
-  release merge commit: Constitutional Agent Testbench 0.6.0 (`ed46f0c`),
-  Consequence Rail 0.3.0 (`78d6f8a`), and MandateBound 2.0.0 (`32d5256`). No
+  release merge commit: Constitutional Agent Testbench 0.6.0 (`f2085be`),
+  Consequence Rail 0.3.0 (`717f023`), and MandateBound 2.0.0 (`dc6567f`). No
   entrypoint, install, or build hook changed, and the orchestrator needed no
   code change: MandateBound 2.0.0's breaking changes are in commands and APIs
   the stack does not call, and its `simulate` and `review` behave as before.

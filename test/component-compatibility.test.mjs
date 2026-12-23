@@ -59,21 +59,21 @@ test("same-case handoff refuses re-signed evidence for another currency", async 
 test("ordinary synthetic case exported by the previous pins still replays", () => {
   const legacy = JSON.parse(readFileSync(new URL("../fixtures/legacy-rail-review.json", import.meta.url), "utf8"));
   const previous = Object.fromEntries(legacy.manifest.component_provenance.map((entry) => [entry.name, entry.commit]));
-  assert.equal(previous["consequence-rail"], "6c61e9fdcd1a4701afad1d2371abcb3f13bbab57");
-  assert.equal(previous.mandatebound, "e526c4c32ac61571757a98ca1a69189821c3dce7");
+  assert.equal(previous["consequence-rail"], "c65491d914d341e27965f71360fefd59e4e0213b");
+  assert.equal(previous.mandatebound, "3a1992b45125b61ed34cad2e372cd491b174f9f2");
   const result = replayBundle(legacy);
   assert.equal(result.ok, true, JSON.stringify(result));
   assert.ok(result.checks.every((check) => check.passed));
 });
 
 test("inventory case saved under the pins before the 0.3.0 refresh still replays", () => {
-  // Exported by main at 8179e59 with Rail 0.2.20 (c430383) and MandateBound
-  // 1.2.0 (708256d). Rail 0.3.0 adds receipt-outcome and evidence-fact checks
+  // Exported by main at 28df480 with Rail 0.2.20 (15f3c11) and MandateBound
+  // 1.2.0 (1962e7b). Rail 0.3.0 adds receipt-outcome and evidence-fact checks
   // to verification; a case already in a user's case store must still pass.
   const saved = JSON.parse(readFileSync(new URL("../fixtures/previous-pins-inventory-review.json", import.meta.url), "utf8"));
   const previous = Object.fromEntries(saved.manifest.component_provenance.map((entry) => [entry.name, entry.commit]));
-  assert.equal(previous["consequence-rail"], "c430383c0a0931f0dcf17845d6f0e8ccf328615a");
-  assert.equal(previous.mandatebound, "708256d4e48babeb13079fac7589d172920a5c95");
+  assert.equal(previous["consequence-rail"], "15f3c11a8ac065d57de55ec4548b8e7dbc837a63");
+  assert.equal(previous.mandatebound, "1962e7bad84676f740801c10a60e779e9adc6e54");
   assert.equal(saved.report.domain, "inventory");
   assert.equal(saved.stages.act.outcome, "compensated");
   const result = replayBundle(saved);
@@ -116,13 +116,13 @@ test("the stack's per-domain fault lists match the pinned rail's demo catalog", 
 
 test("disputed refund case saved under the 0.3.0 pins still replays", () => {
   // Saved with `aas demo --fault stale-evidence --prove rail` and exported by
-  // the 0.4.0 branch with Rail 78d6f8a and MandateBound 32d5256, the pins
+  // the 0.4.0 branch with Rail 717f023 and MandateBound dc6567f, the pins
   // 0.3.0 released with. A disputed case in a user's store must still verify
   // after the next pin refresh.
   const saved = JSON.parse(readFileSync(new URL("../fixtures/v0.3.0-pins-disputed-review.json", import.meta.url), "utf8"));
   const recorded = Object.fromEntries(saved.manifest.component_provenance.map((entry) => [entry.name, entry.commit]));
-  assert.equal(recorded["consequence-rail"], "78d6f8a23dbce69bb443b453c8d471645f67daac");
-  assert.equal(recorded.mandatebound, "32d525618e23678f86c754e4a536e4d094988a1b");
+  assert.equal(recorded["consequence-rail"], "717f023209187d8279f0fa827c53c5d5c3e3d81f");
+  assert.equal(recorded.mandatebound, "dc6567f0f06811405bca3ba5a4f3d9e9b0d09b21");
   assert.equal(saved.report.stages.act.outcome, "disputed");
   assert.equal(saved.report.stages.act.fault, "stale-evidence");
   assert.equal(saved.report.stages.prove.review_verdict, "recorded");

@@ -9,7 +9,7 @@
       {
         "name": "constitutional-agent-testbench",
         "repository": "https://github.com/EauDoon/constitutional-agent-testbench.git",
-        "commit": "ed46f0cb9af400560aa9a9e73bbb9864ed5678a0",
+        "commit": "f2085be3ef06a13d2cf12ec53030ed8f501fb6f6",
         "origin": "https://github.com/EauDoon/constitutional-agent-testbench.git",
         "detached": true,
         "clean": true,
@@ -21,7 +21,7 @@
       {
         "name": "consequence-rail",
         "repository": "https://github.com/EauDoon/consequence-rail.git",
-        "commit": "78d6f8a23dbce69bb443b453c8d471645f67daac",
+        "commit": "717f023209187d8279f0fa827c53c5d5c3e3d81f",
         "origin": "https://github.com/EauDoon/consequence-rail.git",
         "detached": true,
         "clean": true,
@@ -33,7 +33,7 @@
       {
         "name": "mandatebound",
         "repository": "https://github.com/EauDoon/mandatebound.git",
-        "commit": "32d525618e23678f86c754e4a536e4d094988a1b",
+        "commit": "dc6567f0f06811405bca3ba5a4f3d9e9b0d09b21",
         "origin": "https://github.com/EauDoon/mandatebound.git",
         "detached": true,
         "clean": true,
@@ -88,7 +88,7 @@
       {
         "name": "constitutional-agent-testbench",
         "repository": "https://github.com/EauDoon/constitutional-agent-testbench.git",
-        "commit": "ed46f0cb9af400560aa9a9e73bbb9864ed5678a0",
+        "commit": "f2085be3ef06a13d2cf12ec53030ed8f501fb6f6",
         "origin": "https://github.com/EauDoon/constitutional-agent-testbench.git",
         "detached": true,
         "clean": true,
@@ -100,7 +100,7 @@
       {
         "name": "consequence-rail",
         "repository": "https://github.com/EauDoon/consequence-rail.git",
-        "commit": "78d6f8a23dbce69bb443b453c8d471645f67daac",
+        "commit": "717f023209187d8279f0fa827c53c5d5c3e3d81f",
         "origin": "https://github.com/EauDoon/consequence-rail.git",
         "detached": true,
         "clean": true,
@@ -112,7 +112,7 @@
       {
         "name": "mandatebound",
         "repository": "https://github.com/EauDoon/mandatebound.git",
-        "commit": "32d525618e23678f86c754e4a536e4d094988a1b",
+        "commit": "dc6567f0f06811405bca3ba5a4f3d9e9b0d09b21",
         "origin": "https://github.com/EauDoon/mandatebound.git",
         "detached": true,
         "clean": true,

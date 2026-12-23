@@ -66,7 +66,7 @@ const PROVENANCE = [
   {
     name: "constitutional-agent-testbench",
     repository: "https://github.com/EauDoon/constitutional-agent-testbench.git",
-    commit: "ed46f0cb9af400560aa9a9e73bbb9864ed5678a0",
+    commit: "f2085be3ef06a13d2cf12ec53030ed8f501fb6f6",
     origin: "https://github.com/EauDoon/constitutional-agent-testbench.git",
     detached: true,
     clean: true,
@@ -75,7 +75,7 @@ const PROVENANCE = [
   {
     name: "consequence-rail",
     repository: "https://github.com/EauDoon/consequence-rail.git",
-    commit: "8f4d7aee522cfbbf1c7f66228e5c5003f4196d62",
+    commit: "9860349211982b65b829e1b0a81b7009326f8dd5",
     origin: "https://github.com/EauDoon/consequence-rail.git",
     detached: true,
     clean: true,
@@ -84,7 +84,7 @@ const PROVENANCE = [
   {
     name: "mandatebound",
     repository: "https://github.com/EauDoon/mandatebound.git",
-    commit: "4b5abc49d1a9d561d8b8e78e0dce0287d8987093",
+    commit: "af6cbbdb77739fbb382bb36288084060b32ae348",
     origin: "https://github.com/EauDoon/mandatebound.git",
     detached: true,
     clean: true,
@@ -2878,7 +2878,7 @@ function releaseFixture({ version = "0.2.5", lockVersion = version, changelog, r
       "### Fixed",
       "- One fix.",
       "",
-      "[Unreleased]: https://github.com/EauDoon/agent-action-stack/compare/c9e89c001f51b48f1ebda6716996680546033a8b...HEAD",
+      "[Unreleased]: https://github.com/EauDoon/agent-action-stack/compare/0cbc4f5575a7bff915c5b23decbdd4c18dc517e0...HEAD",
       "",
     ].join("\n"),
     readiness: readiness ?? pins.map((sha) => `- pin \`${sha}\``).join("\n"),
@@ -4224,7 +4224,7 @@ test("doctor names a remedy for every blocker", () => {
   assert.deepEqual(doctorCheck(missing, "dependency:consequence-rail"), { name: "dependency:consequence-rail", status: "blocked", detail: "deps/consequence-rail is missing", remedy: "npm run bootstrap" });
   const stale = run({ mandatebound: { commit: "1".repeat(40) } });
   assert.equal(doctorCheck(stale, "dependency:mandatebound").remedy, "npm run bootstrap:update");
-  assert.match(doctorCheck(stale, "dependency:mandatebound").detail, /is at 1111111 but the lock pins 4b5abc4/);
+  assert.match(doctorCheck(stale, "dependency:mandatebound").detail, /is at 1111111 but the lock pins af6cbbd/);
   for (const [override, detail] of [[{ clean: false }, /local changes/], [{ origin: "https://github.com/example/fork.git" }, /not the locked repository/], [{ detached: false }, /on a branch/]]) {
     const result = run({ "consequence-rail": override });
     assert.equal(doctorCheck(result, "dependency:consequence-rail").status, "blocked");
@@ -4267,7 +4267,7 @@ test("replay readiness needs the verifier entrypoints, and a revision that diffe
   const warned = runDoctor({ mode: "replay", depsDir: moved.deps, lockPath: LOCK, command: moved.command, nodeVersion: "22.12.0" });
   assert.equal(warned.ok, true);
   assert.equal(doctorCheck(warned, "verifier-revision:consequence-rail").status, "warning");
-  assert.match(doctorCheck(warned, "verifier-revision:consequence-rail").detail, /differs from the lock's 8f4d7aee522cfbbf1c7f66228e5c5003f4196d62; cases recorded under other pins still replay/);
+  assert.match(doctorCheck(warned, "verifier-revision:consequence-rail").detail, /differs from the lock's 9860349211982b65b829e1b0a81b7009326f8dd5; cases recorded under other pins still replay/);
   assert.equal(doctorCheck(warned, "verifier-revision:consequence-rail").remedy, "npm run bootstrap:update");
 
   // An offline copy: entrypoints only, no Git metadata, no lock.

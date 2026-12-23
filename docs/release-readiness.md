@@ -25,9 +25,9 @@ Before tagging, review the complete diff since the last release, including earli
 
 - [ ] Review the final raw tree and changed-file list.
 - [ ] Confirm `stack-lock.json` still contains the approved public URLs and commits:
-  - Constitutional Agent Testbench: `ed46f0cb9af400560aa9a9e73bbb9864ed5678a0` (release `v0.6.0`, [PR #63](https://github.com/EauDoon/constitutional-agent-testbench/pull/63))
-  - Consequence Rail: `8f4d7aee522cfbbf1c7f66228e5c5003f4196d62` (release `v0.4.0`, [PR #73](https://github.com/EauDoon/consequence-rail/pull/73))
-  - MandateBound: `4b5abc49d1a9d561d8b8e78e0dce0287d8987093` (release `v2.1.0`, [PR #109](https://github.com/EauDoon/mandatebound/pull/109))
+  - Constitutional Agent Testbench: `f2085be3ef06a13d2cf12ec53030ed8f501fb6f6` (release `v0.6.0`, [PR #63](https://github.com/EauDoon/constitutional-agent-testbench/pull/63))
+  - Consequence Rail: `9860349211982b65b829e1b0a81b7009326f8dd5` (release `v0.4.0`, [PR #73](https://github.com/EauDoon/consequence-rail/pull/73))
+  - MandateBound: `af6cbbdb77739fbb382bb36288084060b32ae348` (release `v2.1.0`, [PR #109](https://github.com/EauDoon/mandatebound/pull/109))
 - [ ] Run bootstrap from a clean workspace and verify detached, clean, exact dependency checkouts.
 - [ ] Confirm no private repository, credential, or production endpoint is referenced.
 
@@ -45,11 +45,11 @@ Before tagging, review the complete diff since the last release, including earli
 ## Integration evidence, 2026-09-06 candidate
 
 Candidate: this branch at the pin-update commit (`chore/update-stack-pins-202609`;
-orchestrator base `a0e25144aaebff2885b67eb6b5b355c37a167f37`). That candidate's
-component pins were testbench PR #20 (`16b2faa7`), rail PR #20
+orchestrator base `240a5ec7dce0c6f609d558e5f17b4ee463f581f1`). That candidate's
+component pins were testbench PR #20 (`154c4a17`), rail PR #20
 (`64cb30`, includes the unknown-recourse receipt-refusal fix), MandateBound PR
-#26 (`3682a24`, includes the fast-uri advisory fix). No component was upgraded
-past its reviewed merge; the rail SHA supersedes the earlier `7cf59e79`
+#26 (`ada557f`, includes the fast-uri advisory fix). No component was upgraded
+past its reviewed merge; the rail SHA supersedes the earlier `13ed12c2`
 reference because it contains the new contract fix.
 
 Runtimes used: Node.js v26.7.0 and v22.23.2 (macOS arm64), Python 3.13.15 for
@@ -85,12 +85,12 @@ Clean-checkout proof (`/tmp/aas-clean`, fresh clone, no `deps/`, `dist/`, or
 
 Component suites at the pinned revisions:
 
-- constitutional-agent-testbench `16b2faa7`: `python -m unittest discover -s
+- constitutional-agent-testbench `154c4a17`: `python -m unittest discover -s
   tests` with Python 3.13, 120 passed.
-- consequence-rail `64cb304`: `npm run check`, 142 passed, including the three
+- consequence-rail `0b5c279`: `npm run check`, 142 passed, including the three
   unknown-recourse regression tests (also rerun inside the pinned
   `deps/consequence-rail` tree: 3 passed).
-- mandatebound `3682a24`: `npm run verify` exit 0; 220 passed; coverage lines
+- mandatebound `ada557f`: `npm run verify` exit 0; 220 passed; coverage lines
   93.80 against threshold 90, functions 98.14 against threshold 90, branches
   87.85 against threshold 85; license check 12 packages, dependency check
   12 packages, package check 98 files.
@@ -107,7 +107,7 @@ Prove-stage boundary: the prove stage runs MandateBound
 `legalEffect: "not-determined"`). A passing prove stage does not verify the
 rail case and claims no evidence handoff or binding to the rail bundle.
 
-## Integration evidence, Node-floor candidate (PR #18, merged `1f6577d`)
+## Integration evidence, Node-floor candidate (PR #18, merged `7e282e1`)
 
 Component pins unchanged from the 2026-09-06 candidate above. This candidate
 adds the Node.js 22.12.0 full-stack floor (bootstrap, CLI demo, and GUI run
@@ -129,13 +129,13 @@ boundary.
 Job references: PR head run 34007181438 (4 unit jobs and 4 integration jobs
 across Ubuntu and Windows on Node.js 22.12.0 and 24 with Python 3.13, plus
 review, all passing) and post-merge main run 34007299058 (all 8 CI jobs
-passing). Post-merge main `1f6577d` was additionally verified with a fresh
+passing). Post-merge main `7e282e1` was additionally verified with a fresh
 local clone running `npm run integration` to exit 0.
 
-## Integration evidence, rail-review candidate (PR #20, merged `b1861590`)
+## Integration evidence, rail-review candidate (PR #20, merged `7ede6c80`)
 
-Component pins: testbench `16b2faa7` and rail `64cb304` unchanged;
-MandateBound moves to `06d3c93` (PR #27, `review` command). This candidate
+Component pins: testbench `154c4a17` and rail `0b5c279` unchanged;
+MandateBound moves to `f4537e7` (PR #27, `review` command). This candidate
 adds the opt-in `--prove rail` path: the act stage persists the rail
 settlement bundle, the prove stage verifies those bytes with the rail's own
 `bundle verify`, and MandateBound `review` binds them into a deterministic
@@ -150,7 +150,7 @@ Full-stack coverage: `npm run integration` exit 0 on a clean tree, now also
 exercising `demo --fault duplicate --prove rail` with digest recomputation
 (review `evidenceDigest` recomputed from the persisted bundle bytes),
 `review_verdict: recorded`, `legalEffect: not-determined`, and
-prove/act/dispute artifact assertions. Post-merge main `b1861590` was
+prove/act/dispute artifact assertions. Post-merge main `7ede6c80` was
 verified with a fresh local clone running `npm run integration` to exit 0.
 
 Prove-stage boundary, updated: simulate mode runs the synthetic operator
@@ -165,28 +165,28 @@ review); stack PR #20 (4 unit jobs and 4 integration jobs across Ubuntu and
 Windows on Node.js 22.12.0 and 24 with Python 3.13, plus review, all
 passing on the head revision).
 
-## Integration evidence, capability-declaration pin (PR #22, merged `58d1f46`)
+## Integration evidence, capability-declaration pin (PR #22, merged `3120473`)
 
-Component pins: testbench `16b2faa7` and rail `64cb304` unchanged;
-MandateBound moves to `e526c4c` (PR #28, conformance declaration for the
+Component pins: testbench `154c4a17` and rail `0b5c279` unchanged;
+MandateBound moves to `3a1992b` (PR #28, conformance declaration for the
 `review` command; no behavior change to any integrated path). Post-merge
-main `58d1f46` was verified with a fresh local clone running
+main `3120473` was verified with a fresh local clone running
 `npm run integration` to exit 0 across pass, refusal, dispute, and
 rail-review paths.
 
-## Integration evidence, audit-ordering pin (PR #24, merged `cc952ab`)
+## Integration evidence, audit-ordering pin (PR #24, merged `7e6a626`)
 
-Component pins: testbench `16b2faa7` and mandatebound `e526c4c` unchanged;
-Consequence Rail moves to `89811e4` (PR #21, audit-before-mutation on every
+Component pins: testbench `154c4a17` and mandatebound `3a1992b` unchanged;
+Consequence Rail moves to `0765154` (PR #21, audit-before-mutation on every
 lifecycle path; behavior-compatible for all previously valid flows). The
 stack suite stands at 66/66 and the rail suite at 150/150. Post-merge main
-`cc952ab` was verified with a fresh local clone running
+`7e6a626` was verified with a fresh local clone running
 `npm run integration` to exit 0 across pass, refusal, dispute, and
 rail-review paths.
 
 ## Integration evidence, capability batch (GUI review workspace, portable replay, integrator example)
 
-Component pins unchanged (`16b2faa7` / `89811e4` / `e526c4c`); no contract
+Component pins unchanged (`154c4a17` / `0765154` / `3a1992b`); no contract
 changes since the audit-ordering pin. Covered merges: stack PR #26 (GUI
 prove-mode selector, summary, bindings, run-id isolation), PR #27
 (`export`/`replay` with six explicit checks), PR #28 (runnable integrator
@@ -201,7 +201,7 @@ path were additionally exercised live against real child processes.
 
 ## Integration evidence, review-workspace batch (GUI #26, replay #27, example #28, settled-review #30)
 
-Component pins unchanged (`16b2faa7` / `89811e4` / `e526c4c`); no contract
+Component pins unchanged (`154c4a17` / `0765154` / `3a1992b`); no contract
 changes. The GUI gained a prove-mode selector, a readable summary, a
 bindings panel with recomputed digests, run-id isolation, and export
 parity with the CLI. Portable `export`/`replay` reproduce verification
@@ -220,8 +220,8 @@ a stub-DOM test of the real page script.
 
 ## Integration evidence, review-workspace and domain batch
 
-Component pins: testbench `16b2faa7` and mandatebound `e526c4c` unchanged;
-Consequence Rail at `6c61e9f` (inventory-allocation domain, PR #22). This
+Component pins: testbench `154c4a17` and mandatebound `3a1992b` unchanged;
+Consequence Rail at `c65491d` (inventory-allocation domain, PR #22). This
 batch covers the GUI review workspace (PR #26), portable replay (PR #27),
 the integrator example (PR #28), settled-review integration coverage
 (PR #30), case history and comparison (PR #35), the inventory domain in the
@@ -248,12 +248,12 @@ sibling releases published on 2026-10-09, the same pins as the source gate
 above. Each release tag resolves to the pinned merge commit, and each merge
 commit passed its own repository's CI on `main`:
 
-- Constitutional Agent Testbench 0.6.0: `ed46f0cb9af400560aa9a9e73bbb9864ed5678a0`
-  (was `16b2faa7`)
-- Consequence Rail 0.3.0: `78d6f8a23dbce69bb443b453c8d471645f67daac`
-  (was `c430383c`)
-- MandateBound 2.0.0: `32d525618e23678f86c754e4a536e4d094988a1b`
-  (was `708256d4`)
+- Constitutional Agent Testbench 0.6.0: `f2085be3ef06a13d2cf12ec53030ed8f501fb6f6`
+  (was `154c4a17`)
+- Consequence Rail 0.3.0: `717f023209187d8279f0fa827c53c5d5c3e3d81f`
+  (was `15f3c11a`)
+- MandateBound 2.0.0: `dc6567f0f06811405bca3ba5a4f3d9e9b0d09b21`
+  (was `1962e7ba`)
 
 No expected entrypoint, post-build entrypoint, install, or build hook changed,
 and the orchestrator needed no code change for the new pins. The stack calls
