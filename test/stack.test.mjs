@@ -1063,7 +1063,8 @@ test("export and prune usage errors name the --root option", async () => {
 
 test("CLI prints help for help tokens and demo --help", async () => {
   for (const [argv, expected] of [
-    [[], overviewText()], [["help"], overviewText()], [["--help"], overviewText()], [["-h"], overviewText()],
+    [[], overviewText()], [["help"], overviewText()], [["help", "--help"], overviewText()], [["help", "-h"], overviewText()],
+    [["help", "--json"], overviewText()], [["--help", "--json"], overviewText()], [["--help"], overviewText()], [["-h"], overviewText()],
     [["help", "--all"], helpText()],
     [["demo", "--help"], commandHelp("demo")], [["demo", "-h"], commandHelp("demo")],
     [["demo", "--domain", "inventory", "--help"], commandHelp("demo")], [["help", "demo"], commandHelp("demo")],

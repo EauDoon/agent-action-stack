@@ -3061,7 +3061,7 @@ export async function main(argv = process.argv.slice(2), options = {}) {
   const command = argv[0] ?? "help";
   const asJson = has(argv, "--json");
   if (isHelpToken(command)) {
-    const [topic, ...rest] = argv.slice(1);
+    const [topic, ...rest] = argv.slice(1).filter((token) => token !== "--json" && !isHelpFlag(token));
     try {
       if (rest.length > 0) throw new UsageError("Usage: aas help [command | --all]");
       if (topic === undefined) process.stdout.write(overviewText());
