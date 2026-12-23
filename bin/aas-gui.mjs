@@ -430,7 +430,8 @@ export function faultOptions(domain) {
 
 export function validatedRunSettings(report) {
   const value = report?.requested_options;
-  if (!value || !["refund", "inventory"].includes(value.domain)
+  // The text of a caller's own response or policy is not saved, so such a run cannot be set up again.
+  if (!value || value.policy_file || !["refund", "inventory"].includes(value.domain)
     || !["pass", "fail"].includes(value.response) || !demoFaults(value.domain).includes(value.fault)
     || !["simulate", "rail"].includes(value.prove) || typeof value.dispute !== "boolean") return null;
   return { domain: value.domain, response: value.response, fault: value.fault, prove: value.prove, dispute: value.dispute };

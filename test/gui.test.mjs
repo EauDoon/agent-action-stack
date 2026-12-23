@@ -2080,6 +2080,11 @@ test("saved settings restore the domain before its fault, and presets cover the 
   assert.equal(validatedRunSettings({ requested_options: { ...result.report.requested_options, fault: "permit-replay" } }), null);
   assert.deepEqual(validatedRunSettings({ requested_options: { ...result.report.requested_options, domain: "refund", fault: "permit-replay" } }).fault, "permit-replay");
 
+  // Neither the text of an own response nor of an own policy is saved, so neither run can be set up again.
+  const own = { name: "p.json", digest: `sha256:${"a".repeat(64)}`, bytes: 2 };
+  assert.equal(validatedRunSettings({ requested_options: { ...result.report.requested_options, policy_file: own } }), null);
+  assert.equal(validatedRunSettings({ requested_options: { ...result.report.requested_options, response: "file", response_file: own } }), null);
+
   const document = stubDocument();
   const bundle = exportRunBundle("restore-faults", { outputRoot });
   new Function("document", "fetch", "crypto", pageScript())(document, async () => ({ json: async () => ({ bundle, markdown: "review" }) }), globalThis.crypto);
