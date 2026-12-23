@@ -682,3 +682,48 @@ test('sample minimum counts only eligible rows, even in a completely readable st
   for (const v of ['0','501','1.5']) assert.equal(run(...cap,v).status, 2);
   assert.equal(run('--min-sample','1').status, 2);
 });
+
+test('require every compared field on a restore, including changes to components', t => {
+  const root = mkdtempSync(join(tmpdir(), 'aas-identical-'));
+  t.after(() => rmSync(root, {recursive:true, force:true}));
+  for (const id of ['a','b','c']) writeCase(root, id);
+  const file = join(root,'runs','c','report.json');
+  const report = JSON.parse(readFileSync(file));
+  report.component_provenance = [{name:'mandatebound', commit:'f'.repeat(40)}];
+  writeFileSync(file, JSON.stringify(report));
+  const run = (...args) => spawnSync(process.execPath, [cli,'compare','--root',root,'--json',...args]);
+  assert.equal(run('a','c').status, 0);
+  assert.equal(run('a','b','--require-identical').status, 0);
+  const result = run('a','--against','c','--against','b','--require-identical');
+  assert.equal(result.status, 1);
+  const data = JSON.parse(result.stdout);
+  assert.deepEqual(data.comparisons.map(row => row.required_differences), [['components'],[]]);
+  assert.equal(run('a','missing','--require-identical').status, 1);
+  assert.equal(run('--pair-page','3','--against-root',root,'--require-identical').status, 0);
+  for (const extra of [['--require-identical'],['--allow-change','domain'],['--require-same','outcome']]) {
+    assert.equal(run('a','b','--require-identical',...extra).status, 2);
+  }
+});
+
+test('reconcile recorded outcomes across pages without treating incomplete actions as agreement', t => {
+  const root = mkdtempSync(join(tmpdir(), 'aas-action-check-'));
+  t.after(() => rmSync(root, {recursive:true, force:true}));
+  for (const [id,action,outcome] of [['a','x','settled'],['b','x','disputed'],['c','x','settled'],
+    ['d','y',null],['e',' ','settled']]) {
+    writeCase(root, id);
+    const file = join(root,'runs',id,'report.json');
+    const report = JSON.parse(readFileSync(file));
+    Object.assign(report.stages.act, {action_id:action,outcome});
+    writeFileSync(file, JSON.stringify(report));
+  }
+  const run = (...args) => spawnSync(process.execPath,
+    [cli,'insights','--root',root,'--json','--require-consistent-actions',...args]);
+  const all = run('--limit','1','--pages','5');
+  assert.equal(all.status, 1);
+  const {action_summary:summary,consistent_actions:consistent} = JSON.parse(all.stdout);
+  assert.equal(consistent, false);
+  assert.deepEqual([summary.divergent,summary.incomplete,summary.missing_id], [['c'],['d'],['e']]);
+  assert.equal(run('--select','a','--select','c').status, 0);
+  for (const id of ['b','d','e','missing']) assert.equal(run('--select','a','--select',id).status, 1);
+  assert.equal(run('--before','a').status, 1);
+});

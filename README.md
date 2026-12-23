@@ -116,6 +116,17 @@ increases above five points exit 1. Equality passes. Combine with `--max-rate`
 to check the later rate too. That absolute limit needs the sample minimum only
 in its own window. Read the full counts even when rounded rates look equal.
 
+For a restored store, use `aas compare --pair-page 25 --against-root restored
+--require-identical --json`. Any difference in the compared fields or recorded
+components exits 1. Continue with the returned cursor. This compares saved
+summaries only. Use `verify` separately for the underlying evidence.
+
+Run `aas insights --require-consistent-actions --json` to review repeated
+action IDs. A nonempty, readable selection must record an ID and a known
+outcome for every case. Each ID must have a single outcome across that
+selection. Inspect `action_summary` for conflicting or incomplete groups
+and IDs missing from the records. Cases outside the scan are excluded.
+
 ## What's being checked
 
 | Stage | Library | Role |
