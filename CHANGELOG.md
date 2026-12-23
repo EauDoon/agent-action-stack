@@ -96,6 +96,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 - `desk changes` now includes narrative returns and distinguishes pending responses, resubmissions and recorded case decisions across reopened reviews.
 
+- Pin Consequence Rail 0.4.0 and MandateBound 2.1.0. The MandateBound release moves `fast-uri` past a published advisory. Run `npm run bootstrap:update` to move an existing checkout. Saved cases still replay.
+
 ## [2.9.0] - 2026-12-01
 
 ### Added
