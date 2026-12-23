@@ -117,10 +117,10 @@ export function runInsights(args, outputRoot) {
   let clean=false;
   let pages=1;
   const caps = [];
-  let component, dates, domain, revision;
+  let component, dates, domain, revision, policy;
   for(let i=0;i<args.length;i++){
     const k=args[i];
-    if(seen.has(k) && k !== '--max-rate')throw new UsageError('Repeated insights option');
+    if(seen.has(k) && k !== '--max-rate' && k !== '--select')throw new UsageError('Repeated insights option');
     seen.add(k);
     if(k==='--json' || k==='--by-domain' || k==='--action-outcomes') continue;
     if (k === '--compare-days' || k === '--compare-periods') {
@@ -132,6 +132,15 @@ export function runInsights(args, outputRoot) {
         throw new UsageError('Use ordered, non-overlapping UTC dates (YYYY-MM-DD), earlier period first.');
       }
       dates = [[start, end], [next, last]];
+      continue;
+    }
+    if (k === '--select') {
+      (opt.selected ??= []).push(args[++i]);
+      continue;
+    }
+    if (k === '--rate-policy') {
+      policy = args[++i];
+      if (!policy?.trim() || policy.startsWith('--')) throw new UsageError('Provide a recorded policy ID.');
       continue;
     }
     if (k === '--rate-revision') {
@@ -161,7 +170,7 @@ export function runInsights(args, outputRoot) {
       continue;
     }
     if(k==='--require-readable'){clean=true;continue;}
-    if(!['--before','--limit','--pages'].includes(k) || i+1===args.length) throw new UsageError('Usage: aas insights [--before id] [--limit 1..50] [--pages 1..10] [--compare-days earlier later | --compare-periods start end start end] [--rate-revision component sha] [--max-rate measure percent] [--action-outcomes] [--by-domain] [--by-revision component] [--require-readable] [--json]');
+    if(!['--before','--limit','--pages'].includes(k) || i+1===args.length) throw new UsageError('Usage: aas insights [--select id ...] [--rate-policy ID] [--before id] [--limit 1..50] [--pages 1..10] [--compare-days earlier later | --compare-periods start end start end] [--rate-revision component sha] [--max-rate measure percent] [--action-outcomes] [--by-domain] [--by-revision component] [--require-readable] [--json]');
     const v=args[++i];
     if(k==='--before'){ if(!isValidRunId(v)||v.length>255)throw new UsageError('Invalid cursor'); opt.before=v;}
     if(k==='--limit'){ if(!/^[1-9]\d?$/.test(v)||Number(v)>50)throw new UsageError('Invalid limit'); opt.limit=Number(v);}
@@ -170,10 +179,18 @@ export function runInsights(args, outputRoot) {
       pages=Number(v);
     }
   }
+  if (opt.selected && ['--before', '--limit', '--pages'].some(key => seen.has(key))) {
+    throw new UsageError('Cannot paginate an explicit selection.');
+  }
+  if (policy && !caps.length) throw new UsageError('--rate-policy requires --max-rate.');
   if (revision && !caps.length) throw new UsageError('--rate-revision requires --max-rate.');
   if (domain && !caps.length) throw new UsageError('--rate-domain requires --max-rate.');
   const page=listCasePage({outputRoot,...opt}, pages);
   const report=analyzePage(page, {includeActions:seen.has('--action-outcomes')});
+  if (opt.selected) {
+    report.selected = opt.selected;
+    report.limitations = 'Only the selected saved cases. Unreadable IDs do not contribute to rates.';
+  }
   if(seen.has('--by-domain')) {
     const groups = Object.keys(report.results.domains).map(key =>
       [key, page.cases.filter(row => domainOf(row) === key)]);
@@ -199,6 +216,7 @@ export function runInsights(args, outputRoot) {
   if (caps.length) {
     const selected = report.day_comparison?.later;
     const population = page.cases.filter(row => (!domain || domainOf(row) === domain) &&
+      (!policy || row.policy_id === policy) &&
       (!revision || revisionOf(row, revision.component) === revision.commit) &&
       (!selected || inPeriod(row, dates[1])));
     for (const cap of caps) {
@@ -214,7 +232,7 @@ export function runInsights(args, outputRoot) {
         ? Math.floor(Math.round(cap.limit_percent * 100) * observed.denominator / 10000) : null;
       const excess_count = maximum_count === null ? null : Math.max(0, observed.numerator - maximum_count);
       const decision = excess_count === null ? 'no-data' : excess_count ? 'exceeded' : 'within';
-      decisions.push({...cap, domain, ...(revision && {revision}),
+      decisions.push({...cap, domain, ...(policy && {policy_id:policy}), ...(revision && {revision}),
         scope: selected ? periodLabel(selected) : 'window', observed, decision,
         maximum_count, excess_count, counted_run_ids, excluded_run_ids});
     }
@@ -225,7 +243,7 @@ export function runInsights(args, outputRoot) {
   const passed = (!clean || readable) && decisions.every(item => item.decision === 'within');
   if(seen.has('--json')) console.log(JSON.stringify({ok:passed, ...report},null,2));
   else {
-    const scope = pages > 1 ? 'up to '+pages+' pages' : 'one page';
+    const scope = opt.selected ? 'selected IDs' : pages > 1 ? 'up to '+pages+' pages' : 'one page';
     console.log('Case insights: '+report.readable+'/'+report.scanned+' readable ('+scope+')');
     for(const [name,value] of Object.entries(report.measures))console.log(name+': '+value.numerator+'/'+value.denominator);
     const comparisons = report.day_comparison
@@ -240,6 +258,7 @@ export function runInsights(args, outputRoot) {
     }
     for (const cap of decisions) {
       const {scope, observed, decision} = cap;
+      if (policy) console.log('Rate policy: ' + JSON.stringify(policy));
       if (revision) console.log('Rate revision: ' + revision.component + ' ' + revision.commit);
       console.log((domain ? domain + ' ' : '') + scope + ' ' + cap.measure + ' ' + observed.numerator + '/' + observed.denominator
         + ' maximum ' + cap.limit_percent + '%: ' + decision);

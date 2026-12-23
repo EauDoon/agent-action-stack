@@ -101,6 +101,14 @@ and verified proof for every case in the batch. Empty batches and unavailable
 evidence then exit 1. The report keeps the original per-case statuses. A
 successful page only covers that page, so check `next_cursor` for more work.
 
+To summarize a handoff, run `aas insights --select RUN_A --select RUN_B --require-readable --json`.
+The same 1 to 50 ID limit applies. Missing cases stay in the coverage report.
+
+Use `aas insights --max-rate nonzero_exit 10 --rate-policy demo --json` to check
+only the exact policy ID `demo`. Other policies still count toward the overall
+summary. An empty measured group exits 1. Domain and revision filters narrow
+the same group when combined.
+
 ## What's being checked
 
 | Stage | Library | Role |
