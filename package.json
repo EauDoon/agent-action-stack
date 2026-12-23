@@ -1,6 +1,6 @@
 {
   "name": "agent-action-stack",
-  "version": "2.9.0",
+  "version": "2.10.0",
   "private": true,
   "description": "Reference demo: decide with Constitutional Agent Testbench, act with Consequence Rail, prove disputes with MandateBound.",
   "type": "module",

@@ -9,6 +9,10 @@ evidence for their stated commits, not current runtime or test-count claims.
 Local checks may install dependencies and write caches or temporary files; see
 [local write targets](architecture.md#local-write-targets).
 
+## Release 2.10.0
+
+Version 2.10.0 (tag `v2.10.0`, created after the release pull request merges) is the first tag since `v0.3.0`. It carries versions 2.0.0 to 2.9.0, which were recorded in `CHANGELOG.md` and never tagged. The component pins are the three commits under "Source and dependency gates" below. Cases saved under the 0.3.0 pins still replay: `fixtures/v0.3.0-pins-disputed-review.json` holds one. The pull request records the checks run on the exact candidate.
+
 ## Operator desk candidate, 2.9.0
 
 The package version identifies the source candidate. The normal CI gate runs the journal regressions, fresh-process operator journey and checkpoint recovery, fork reconciliation, live continuity, portable handoff, bound-run recovery, reviewed evidence correction itemized reviewer returns and reviewer independence and cross-case staffing tests. Test the Node.js floor on Windows and Ubuntu. Verify legacy offline replay alongside the new decision workflow. The [operator guide](operator-desk.md) records the migration and individual acceptance targets.
