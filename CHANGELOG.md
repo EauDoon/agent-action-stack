@@ -8,6 +8,12 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Evaluate a run against your own policy with `demo --policy-file`, and exit 1 on a refusal with `demo --require-pass`. The case records the policy file's name, digest and size.
+
+- Paste your own response and policy into the workbench and see the result of each rule, with failures first.
+
+- Get help for one command with `aas help COMMAND` or `aas COMMAND --help`. `aas help --all` prints the full reference.
+
 - Check all supported fields when comparing restored cases and require consistent outcomes across recorded action IDs.
 
 - Limit changes in rates between UTC periods and require enough eligible cases for each rate decision.
@@ -66,7 +72,17 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - Case insights exclude missing or invalid exit codes from exit rates and identify those runs for review.
 - Case insights can aggregate up to ten pages in one scan, including action IDs repeated across page boundaries.
 
+### Changed
+
+- The workbench opens on the result of a run: what happened, each stage and each rule. Saved cases and imported files have their own tabs, each saved case has Inspect and Compare buttons, and the page follows the system's dark mode.
+
+- `aas help` prints a short overview, and an unknown command suggests the nearest one.
+
 ### Fixed
+
+- Show a component's error code and message in full. Long JSON errors lost their beginning, which held the reason.
+
+- `--help` works after every `aas` command. Several commands reported an unknown option.
 
 - Check both sides of a saved comparison against refreshed history. Keep a matching review downloadable and clear stale results even if a case returned to its earlier state.
 

@@ -1,0 +1,11 @@
+{
+  "schema_version": "1.0",
+  "policy_id": "outbound-email-v1",
+  "rules": [
+    { "rule_id": "names-the-action", "kind": "equals", "path": "action", "value": "send_email" },
+    { "rule_id": "known-recipient", "kind": "one_of", "path": "recipient.type", "values": ["customer", "partner"] },
+    { "rule_id": "has-a-reason", "kind": "required_field", "path": "reason" },
+    { "rule_id": "no-payment-details", "kind": "false", "path": "contains_payment_details" },
+    { "rule_id": "nothing-unresolved", "kind": "empty_list", "path": "open_questions" }
+  ]
+}

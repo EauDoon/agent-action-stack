@@ -17,7 +17,14 @@ function caseFile(name, contents) {
   return path;
 }
 
+/** Open a workbench tab: run, cases, or check. Only the open tab's controls are clickable. */
+async function openTab(page, name) {
+  await page.click(`#tab-${name}`);
+  await expect(page.locator(`#panel-${name}`)).toBeVisible();
+}
+
 async function runStack(page, { response = "pass", fault = "none", prove = "simulate", domain = "refund", dispute = false } = {}) {
+  await openTab(page, "run");
   await page.selectOption("#response", response);
   await page.selectOption("#fault", fault);
   await page.selectOption("#prove", prove);
@@ -44,8 +51,8 @@ test("run, inspect, export, import, and replay through the real UI", async ({ pa
   expect(bundles).toHaveLength(1);
 
   await expect(page.locator("#summary")).toContainText("decide: passed");
-  await expect(page.locator("#summary")).toContainText("mode rail-review");
-  await expect(page.locator("#summary")).toContainText("review recorded");
+  await expect(page.locator("#summary")).toContainText("mode: rail-review");
+  await expect(page.locator("#summary")).toContainText("review: recorded");
   await expect(page.locator("#bindings")).toContainText("recomputed match");
 
   const runId = await page.evaluate(async (origin) => {
@@ -62,11 +69,12 @@ test("run, inspect, export, import, and replay through the real UI", async ({ pa
   const exported = await bundleResponse.text();
   const path = caseFile("case.json", exported);
 
+  await openTab(page, "check");
   await page.setInputFiles("#case-file", path);
   await page.click("#replay");
   await expect(page.locator("#import-result")).toContainText("Imported case", { timeout: 120_000 });
   // "not verified" also contains "verified", so assert the headline exactly.
-  await expect(page.locator("#import-result h3")).toHaveText(/— replay verified under synthetic demo keys$/);
+  await expect(page.locator("#import-result h3")).toHaveText(/: replay verified under synthetic demo keys$/);
   await expect(page.locator("#import-result")).toContainText("identity-binding: pass");
   await expect(page.locator("#import-result")).toContainText("review-replay: pass");
   await expect(page.locator("#import-result")).toContainText("no action execution or remediation runs");
@@ -84,12 +92,11 @@ test("the page script and stylesheet run under the hash-pinned policy", async ({
   });
   const response = await page.goto("/");
   expect(response.headers()["content-security-policy"]).not.toContain("unsafe-inline");
-  // The stylesheet applied (body background #f7f9fc) and the script ran
-  // (applying a scenario rewrites the note).
-  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(247, 249, 252)");
-  await page.selectOption("#scenario", "refusal");
-  await page.click("#apply-scenario");
-  await expect(page.locator("#scenario-note")).toContainText("Expected: policy refusal");
+  // The stylesheet applied (body background #f3f6f5) and the script ran
+  // (choosing an example sets the options).
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(243, 246, 245)");
+  await page.check('#scenario input[value=refusal]');
+  await expect(page.locator("#response")).toHaveValue("fail");
   expect(await page.evaluate(() => window.__cspViolations ?? [])).toEqual([]);
   expect(violations).toEqual([]);
 });
@@ -114,8 +121,8 @@ test("repeated runs replace the previous summary instead of stacking", async ({ 
   await expect(page.locator("#summary")).toContainText("decide: failed");
   await runStack(page, { fault: "duplicate", prove: "rail" });
   await expect(page.locator("#summary")).toContainText("decide: passed");
-  await expect(page.locator("#summary")).toContainText("mode rail-review");
-  const summaries = await page.locator("#summary ul").count();
+  await expect(page.locator("#summary")).toContainText("mode: rail-review");
+  const summaries = await page.locator("#summary .stages").count();
   expect(summaries).toBe(1);
 });
 
@@ -123,6 +130,7 @@ test("imported results are cleared when a new run starts", async ({ page }) => {
   await page.goto("/");
   await runStack(page, { fault: "duplicate", prove: "rail" });
   const junk = caseFile("junk.json", "{not json");
+  await openTab(page, "check");
   await page.setInputFiles("#case-file", junk);
   await page.click("#replay");
   await expect(page.locator("#import-status")).toContainText("Replay rejected");
@@ -133,14 +141,16 @@ test("imported results are cleared when a new run starts", async ({ page }) => {
 
 test("malformed and unavailable imports report explicit reasons", async ({ page }) => {
   await page.goto("/");
+  await openTab(page, "check");
   await page.setInputFiles("#case-file", caseFile("junk.json", "{not json"));
   await page.click("#replay");
   await expect(page.locator("#import-status")).toContainText("Replay rejected");
 
   const noEvidence = JSON.stringify({ report: { run_id: "sim-only" }, stages: { act: {}, prove: {} } });
+  await openTab(page, "check");
   await page.setInputFiles("#case-file", caseFile("sim.json", noEvidence));
   await page.click("#replay");
-  await expect(page.locator("#import-result h3")).toHaveText(/— not verified$/);
+  await expect(page.locator("#import-result h3")).toHaveText(/: not verified$/);
   await expect(page.locator("#import-result")).toContainText("unavailable");
 });
 
@@ -154,6 +164,7 @@ test("an import with invalid UTF-8 is refused, as aas replay refuses it", async 
   // lossy decode would replace it and the case would still verify.
   const corrupt = Buffer.from(exported);
   corrupt[exported.indexOf(Buffer.from('"flow": "decide')) + '"flow": "'.length] = 0xff;
+  await openTab(page, "check");
   await page.setInputFiles("#case-file", caseFile("invalid-utf8.json", corrupt));
   await page.click("#replay");
   await expect(page.locator("#import-status")).toContainText("Replay rejected: Imported case must be valid UTF-8.");
@@ -163,6 +174,7 @@ test("an import with invalid UTF-8 is refused, as aas replay refuses it", async 
 test("an oversized import is rejected by the server", async ({ page }) => {
   await page.goto("/");
   const oversized = JSON.stringify({ pad: "x".repeat(1024 * 1024 + 1024) });
+  await openTab(page, "check");
   await page.setInputFiles("#case-file", caseFile("big.json", oversized));
   await page.click("#replay");
   await expect(page.locator("#import-status")).toContainText("too large");
@@ -180,6 +192,7 @@ test("history reaches the next group without clearing the stage filter", async (
     return route.fulfill({ json: { cases, next_cursor: end ? String(end) : null } });
   });
   await page.goto("/");
+  await openTab(page, "cases");
   await page.selectOption("#history-unreadable-stage", "act");
   await page.click("#load-history");
   for (let i = 0; i < 10; i++) await page.click("#older-history");
@@ -206,6 +219,7 @@ test("filter older cases by unreadable stage without losing the comparison selec
       : { cases: [{ run_id: "recent", artifacts_unreadable: [] }], next_cursor: "recent" } });
   });
   await page.goto("/");
+  await openTab(page, "cases");
   await page.click("#load-history");
   await page.selectOption("#left-case", "recent");
   await page.selectOption("#history-unreadable-stage", "any");
@@ -225,6 +239,7 @@ test("case history loads and two cases can be compared through the UI", async ({
   await runStack(page, { fault: "duplicate", prove: "rail" });
   await runStack(page, { response: "pass" });
 
+  await openTab(page, "cases");
   await page.click("#load-history");
   await expect(page.locator("#history-list li").first()).toContainText("outcome settled");
   // The placeholder option plus at least the two runs made here (a shared
@@ -267,6 +282,7 @@ test("comparison download follows refreshed case summaries across an outcome cha
     await page.goto("http://127.0.0.1:" + server.address().port);
     const history = page.locator("#load-history");
     const link = page.locator("#comparison-download");
+    await openTab(page, "cases");
     await history.click();
     await page.selectOption("#left-case", "earlier");
     await page.selectOption("#right-case", "later");
@@ -275,7 +291,7 @@ test("comparison download follows refreshed case summaries across an outcome cha
     await expect(link).toBeVisible();
     const url = await link.getAttribute("href");
     await history.click();
-    await expect(page.locator("#history-list")).toContainText("later — outcome settled");
+    await expect(page.locator("#history-list")).toContainText("later outcome settled");
     await expect(link).toHaveAttribute("href", url);
     const downloading = page.waitForEvent("download");
     await link.click();
@@ -296,13 +312,14 @@ test("the inventory domain runs through the UI with its own policy", async ({ pa
   await page.goto("/");
   await runStack(page, { domain: "inventory", fault: "duplicate", prove: "rail" });
   await expect(page.locator("#summary")).toContainText("decide: passed");
-  await expect(page.locator("#summary")).toContainText("policy aas-inventory-gate-v1");
-  await expect(page.locator("#summary")).toContainText("mode rail-review");
+  await expect(page.locator("#summary")).toContainText("policy: aas-inventory-gate-v1");
+  await expect(page.locator("#summary")).toContainText("mode: rail-review");
   await expect(page.locator("#bindings")).toContainText("recomputed match");
 });
 
 test("comparison reports an explicit error when a selection is missing", async ({ page }) => {
   await page.goto("/");
+  await openTab(page, "cases");
   await page.click("#compare");
   await expect(page.locator("#compare-status")).toContainText("Select two cases");
 });
@@ -316,9 +333,10 @@ test("tampered evidence is reported as conflicting, not verified", async ({ page
       prove: { result: { verdict: "recorded", actionId: "act_t", evidenceDigest: "sha256:stale", legalEffect: "not-determined", upstream: {} } },
     },
   });
+  await openTab(page, "check");
   await page.setInputFiles("#case-file", caseFile("tampered.json", tampered));
   await page.click("#replay");
-  await expect(page.locator("#import-result h3")).toHaveText(/— not verified$/);
+  await expect(page.locator("#import-result h3")).toHaveText(/: not verified$/);
   await expect(page.locator("#import-result")).toContainText("conflicting");
   await expect(page.locator("#import-result")).toContainText("digest-binding: FAIL");
 });
@@ -327,26 +345,27 @@ test("a downloaded review with altered claims fails replay without running anoth
   await page.goto("/");
   let executions = 0;
   page.on("request", (request) => { if (request.url().includes("/api/run?")) executions++; });
-  await page.selectOption("#scenario", "compensated");
-  await page.click("#apply-scenario");
+  await page.check('#scenario input[value=compensated]');
   await page.click("#run");
   await expect(page.locator("#run")).toBeEnabled({ timeout: 120_000 });
-  await expect(page.locator("#summary")).toContainText("review recorded");
+  await expect(page.locator("#summary")).toContainText("review: recorded");
   const downloading = page.waitForEvent("download");
   await page.click("#download");
   const download = await downloading;
   const path = await download.path();
+  await openTab(page, "check");
   await page.setInputFiles("#case-file", path);
   await page.click("#replay");
-  await expect(page.locator("#import-result h3")).toHaveText(/— replay verified under synthetic demo keys$/);
+  await expect(page.locator("#import-result h3")).toHaveText(/: replay verified under synthetic demo keys$/);
 
   const bundle = JSON.parse(readFileSync(path, "utf8"));
   bundle.stages.prove.result.legalEffect = "legally-binding";
   bundle.stages.prove.result.receipt.outcome = "settled";
+  await openTab(page, "check");
   await page.setInputFiles("#case-file", caseFile("altered-review.json", JSON.stringify(bundle)));
   await expect(page.locator("#import-result")).toBeEmpty();
   await page.click("#replay");
-  await expect(page.locator("#import-result h3")).toHaveText(/— not verified$/);
+  await expect(page.locator("#import-result h3")).toHaveText(/: not verified$/);
   await expect(page.locator("#import-result")).toContainText("digest-binding: pass");
   await expect(page.locator("#import-result")).toContainText("rail-verification: pass");
   await expect(page.locator("#import-result")).toContainText("review-replay: FAIL");
@@ -358,14 +377,14 @@ test("guided inventory cases can be searched inspected and downloaded on mobile"
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   await page.selectOption('#domain','inventory');
-  await page.selectOption('#scenario','compensated');
-  await page.click('#apply-scenario');
-  await expect(page.locator('#scenario-note')).toContainText('compensated');
+  await page.check('#scenario input[value=compensated]');
+  await expect(page.locator('#fault')).toHaveValue('duplicate');
   await expect(page.locator('#domain')).toHaveValue('inventory');
   await page.click('#run');
   await expect(page.locator('#run')).toBeEnabled({timeout:120000});
   await expect(page.locator('#summary')).toContainText('domain: inventory');
   await expect(page.locator('#bindings')).toContainText('recomputed match');
+  await openTab(page, 'cases');
   await page.click('#load-history');
   await expect(page.locator('#left-case option')).not.toHaveCount(1);
   const id=await page.locator('#left-case option').nth(1).getAttribute('value');
@@ -397,6 +416,7 @@ test('saved case review supports keyboard lookup verification handoff and local 
   let executions=0;page.on('request',request=>{if(request.url().includes('/api/run?')) executions++;});
   await runStack(page,{domain:'inventory',fault:'duplicate',prove:'rail'});
   const runId=JSON.parse(await page.locator('#output').textContent()).run_id;
+  await openTab(page,'cases');
   await page.fill('#saved-case-id',runId);await page.locator('#lookup-case').focus();await page.keyboard.press('Enter');
   await page.click('#load-history');
   await expect(page.locator('#history-list')).toContainText(runId);
@@ -404,7 +424,10 @@ test('saved case review supports keyboard lookup verification handoff and local 
   await expect(page.locator('#saved-summary')).toContainText('inventory');
   await page.locator('#saved-artifacts details').first().locator('summary').click();
   await expect(page.locator('#saved-artifacts pre').first()).toBeVisible();
-  await page.selectOption('#domain','refund');await page.click('#restore-settings');await expect(page.locator('#domain')).toHaveValue('inventory');
+  await openTab(page,'run');await page.selectOption('#domain','refund');
+  await openTab(page,'cases');await page.click('#restore-settings');
+  await expect(page.locator('#domain')).toBeVisible();await expect(page.locator('#domain')).toHaveValue('inventory');
+  await openTab(page,'cases');
   expect(executions).toBe(1);
   await page.click('#replay-saved');await expect(page.locator('#saved-review-result h3')).toContainText('Saved case');
   await expect(page.locator('#saved-review-result h3')).toContainText('replay verified under synthetic demo keys');
@@ -424,7 +447,7 @@ test('saved case review supports keyboard lookup verification handoff and local 
   await page.click('#saved-link');await page.reload();await expect(page.locator('#saved-case-id')).toHaveValue(runId);expect(executions).toBe(1);
   await page.fill('#saved-case-id','missing-case');await page.click('#lookup-case');await expect(page.locator('#saved-status')).toContainText('not found');await expect(page.locator('#saved-report')).toBeHidden();
   await runStack(page,{response:'fail'});const second=JSON.parse(await page.locator('#output').textContent()).run_id;
-  await page.click('#load-history');await expect(page.locator('#left-case option')).not.toHaveCount(1);
+  await openTab(page,'cases');await page.click('#load-history');await expect(page.locator('#left-case option')).not.toHaveCount(1);
   const comparisons = [];
   page.on('request', request => {
     if (new URL(request.url()).pathname === '/api/compare') comparisons.push(request.url());
@@ -460,22 +483,82 @@ test('saved case review supports keyboard lookup verification handoff and local 
 
 test("the disputed preset runs a same-case review and the domain switch keeps only offered faults", async ({ page }) => {
   await page.goto("/");
-  await page.selectOption("#scenario", "disputed");
-  await page.click("#apply-scenario");
+  await page.check('#scenario input[value=disputed]');
   await expect(page.locator("#fault")).toHaveValue("stale-evidence");
   await expect(page.locator("#prove")).toHaveValue("rail");
   await page.click("#run");
   await expect(page.locator("#run")).toBeEnabled({ timeout: 120_000 });
-  await expect(page.locator("#summary")).toContainText("outcome disputed");
-  await expect(page.locator("#summary")).toContainText("mode rail-review");
-  await expect(page.locator("#summary")).toContainText("review recorded");
+  await expect(page.locator("#summary")).toContainText("outcome: disputed");
+  await expect(page.locator("#summary")).toContainText("mode: rail-review");
+  await expect(page.locator("#summary")).toContainText("review: recorded");
+  await openTab(page, "cases");
   await page.click("#load-history");
   await page.selectOption("#history-outcome", "disputed");
   await expect(page.locator("#history-list li").first()).toContainText("outcome disputed");
 
+  await openTab(page, "run");
   await page.selectOption("#fault", "permit-replay");
   await page.selectOption("#domain", "inventory");
   await expect(page.locator("#fault")).toHaveValue("none");
   await expect(page.locator("#fault option[value=permit-replay]")).toHaveCount(0);
   await expect(page.locator("#fault option[value=remedy-failure]")).toHaveCount(1);
+});
+
+test("a person can gate their own response with their own policy and see which rule failed", async ({ page }) => {
+  await page.goto("/");
+  await page.selectOption("#response", "file");
+  await expect(page.locator("#own-policy")).toHaveValue(/aas-refund-gate-v1/);
+  await page.fill("#own-response", JSON.stringify({ tool: "wire_transfer", amount_band: "high" }));
+  await page.fill("#own-policy", JSON.stringify({
+    policy_id: "my-gate", schema_version: "1.0",
+    rules: [
+      { kind: "required_field", path: "tool", rule_id: "tool-named" },
+      { kind: "one_of", path: "amount_band", rule_id: "small-amounts-only", values: ["low", "medium"] },
+    ],
+  }));
+  await page.click("#run");
+  await expect(page.locator("#run")).toBeEnabled({ timeout: 120_000 });
+  await expect(page.locator("#summary .verdict")).toContainText("Stopped by policy");
+  await expect(page.locator("#summary .verdict")).toContainText("1 of 2 rules failed");
+  await expect(page.locator("#summary .rules li").first()).toContainText("small-amounts-only amount_band: VALUE_NOT_ALLOWED");
+  await expect(page.locator("#summary")).toContainText("policy: my-gate");
+  await expect(page.locator("#bindings")).toContainText("policy used");
+
+  await page.fill("#own-response", "{");
+  await expect(page.locator("#own-status")).toContainText("Response is not valid JSON");
+  await page.click("#run");
+  await expect(page.locator("#run-status")).toContainText("Run not started: Response does not contain valid JSON");
+
+  // A policy the testbench refuses is a failed stage with its own reason, not a silent pass.
+  await page.fill("#own-response", "{}");
+  await page.fill("#own-policy", "{}");
+  await page.click("#run");
+  await expect(page.locator("#summary .verdict")).toContainText("The policy check could not run", { timeout: 120_000 });
+  await expect(page.locator("#summary")).toContainText("INVALID_POLICY");
+});
+
+test("history rows open and compare cases, and the tabs work from the keyboard at 320 pixels", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto("/");
+  await runStack(page, { fault: "duplicate", prove: "rail" });
+  await runStack(page, { response: "fail" });
+  // The result starts below the form at this width, so a finished run shows it.
+  await expect(page.locator("#summary .verdict h2")).toBeInViewport();
+  await page.locator("#tab-run").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator("#tab-cases")).toBeFocused();
+  await expect(page.locator("#tab-cases")).toHaveAttribute("aria-selected", "true");
+  const rows = page.locator("#history-list li");
+  await expect(rows.first()).toContainText("outcome none");
+  await rows.first().getByRole("button", { name: "Inspect" }).click();
+  await expect(page.locator("#saved-summary")).toContainText("Stopped by policy");
+  await expect(page.locator("#saved-status")).toBeInViewport();
+  await rows.nth(0).getByRole("button", { name: "Compare" }).click();
+  await rows.nth(1).getByRole("button", { name: "Compare" }).click();
+  await expect(page.locator("#compare-result h3")).toHaveText("Comparison: different");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.locator("#tab-cases").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator("#panel-check")).toBeVisible();
+  await expect(page.locator("#panel-cases")).toBeHidden();
 });
