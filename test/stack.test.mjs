@@ -4364,3 +4364,53 @@ test("runs pages account for every scanned ID and advance over unreadable manife
     assert.equal((await run(...args)).exitCode, 2);
   }
 });
+
+test("inspect reads an exported file or pipe without needing the saved store", async () => {
+  const root = tempRoot();
+  await runDemo([], stubOptions(root, { runId: "local-case" }));
+  const out = join(tempRoot(), "case.json");
+  const text = (await captureMain(["export", "local-case", "--root", root])).stdout;
+  writeFileSync(out, text);
+  for (const format of ["--json", "--markdown"]) {
+    const stored = await captureMain(["inspect", "local-case", "--root", root, format]);
+    assert.equal(stored.exitCode, 0);
+    assert.deepEqual(await captureMain(["inspect", "--bundle", out, format]), stored);
+    const pipe = spawnSync(process.execPath, [join(ROOT, "bin", "aas.mjs"), "inspect", "--bundle", "-", format],
+      { input: text, encoding: "utf8" });
+    assert.equal(pipe.status, 0);
+    assert.equal(pipe.stdout, stored.stdout);
+  }
+  for (const extra of [["--root", root], ["local-case"], ["--bundle", out]]) {
+    assert.equal((await captureMain(["inspect", "--bundle", out, ...extra])).exitCode, 2);
+  }
+  const doc = JSON.parse(text);
+  delete doc.stages.decide;
+  writeFileSync(out, JSON.stringify(doc));
+  assert.equal((await captureMain(["inspect", "--bundle", out])).exitCode, 1);
+});
+
+test("compare two portable files with the same field gates as the original runs", async () => {
+  const root = tempRoot();
+  const ids = ["left-export", "right-export"];
+  const files = [];
+  for (const runId of ids) {
+    await runDemo(runId === ids[0] ? [] : ["--domain", "inventory"], stubOptions(root, { runId }));
+    const path = join(tempRoot(), runId + ".json");
+    writeFileSync(path, JSON.stringify(exportRunBundle(runId, { outputRoot:root })));
+    files.push(path);
+  }
+  const compare = (...args) => captureMain(["compare", "--bundles", ...files, ...args]);
+  for (const flags of [["--json"], ["--require-identical", "--json"], ["--require-same", "domain", "--markdown"],
+    ["--require-present", "review_id", "--json"]]) {
+    const stored = await captureMain(["compare", ...ids, "--root", root, ...flags]);
+    assert.deepEqual(await compare(...flags), stored);
+  }
+  assert.equal((await compare("--require-same", "domain")).exitCode, 1);
+  for (const extra of [["--root", root], ["--against-root", root], ["run-id"], ["--pair", "run-id"]]) {
+    assert.equal((await compare(...extra)).exitCode, 2);
+  }
+  const bad = JSON.parse(readFileSync(files[1], "utf8"));
+  bad.report.run_id = "unrelated";
+  writeFileSync(files[1], JSON.stringify(bad));
+  assert.equal((await compare("--json")).exitCode, 1);
+});

@@ -8,6 +8,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Inspect an exported case from a file or pipe and compare two exports without access to the original run store.
 - Export the latest saved case in one command with `aas export --latest` and browse run history with `aas runs --limit N --before ID`, including unreadable entries.
 
 ## [2.10.0] - 2026-12-23

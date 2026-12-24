@@ -349,10 +349,12 @@ Usage:
   aas verify --all [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--require-verified] [--json]
   aas verify --select run-id [--select run-id ...] [--root output-dir] [--require-verified] [--json]
   aas inspect <run-id> [--root output-dir] [--json|--markdown]
+  aas inspect --bundle <file|-> [--json|--markdown]
   aas runs [--root output-dir] [--limit 1..50] [--before run-id] [--json]
   aas insights [--root output-dir] [--select run-id ...] [--rate-policy ID] [--max-increase measure points] [--min-sample N] [--before run-id] [--limit 1..50] [--pages 1..10] [--compare-days earlier later | --compare-periods start end start end] [--rate-revision component sha] [--max-rate measure percent [--rate-domain refund|inventory|unknown]] [--action-outcomes] [--require-consistent-actions] [--by-domain] [--by-revision component] [--require-readable] [--json]
   aas desk help
   aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--select run-id ...] [--policy-id ID] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--day YYYY-MM-DD|undated | --between-days start end] [--attention reason] [--revision component sha|missing|invalid|conflicting] [--measure name] [--sample counted|eligible|excluded] [--unreadable-stage any|decide|act|prove] [--same-action-as run-id] [--search text] [--json]
+  aas compare --bundles <left-file> <right-file> [--require-identical | --require-same field] [--require-present field] [--json|--markdown]
   aas compare <run-id> <run-id> [--require-identical | --require-same field] [--require-present field] [--root output-dir] [--against-root output-dir] [--json|--markdown]
   aas compare --pair-page 1..25 [--before run-id] --against-root output-dir [--root output-dir] [--require-identical | --allow-change field] [--json|--markdown]
   aas compare --pair <run-id> [--pair <run-id> ...] --against-root output-dir [--root output-dir] [--require-identical | --require-same field] [--require-present field] [--json|--markdown]
@@ -401,6 +403,8 @@ Options:
   --domain refund|inventory  Synthetic action domain (default: refund)
   --root output-dir        Saved-case storage for latest, verify, inspect, runs, cases,
                            insights, compare, export, and prune (default: .out)
+  --bundle <file|->        inspect: read a complete export from a file or pipe
+  --bundles <left> <right> compare: compare two exported JSON files without a store
   --latest                 export: use the saved latest pointer instead of typing a run id
   --out <path>             Write an export to this file (refuses to replace; see --overwrite)
   --overwrite              Allow --out to replace an existing file
@@ -2454,6 +2458,34 @@ async function readReplayInput(source, { stdin = process.stdin } = {}) {
   catch { throw new Error("replay bundle contains invalid JSON"); }
 }
 
+/** Read only the portable document. No stage is loaded from a case directory. */
+async function readPortableBundle(source, stdin) {
+  let bundle;
+  try {
+    bundle = await readReplayInput(source, { stdin });
+  } catch (error) {
+    error.message = error.message.replace(/^replay /, "Portable review ");
+    throw error;
+  }
+  const { manifest, report, stages } = bundle ?? {};
+  validateSavedManifest(manifest);
+  requireBundleFilename(manifest.report, "report path");
+  if (!isValidRunId(manifest.run_id) || manifest.run_id !== report?.run_id) {
+    throw new Error("The exported manifest and report must identify the same run.");
+  }
+  if (!stages || typeof stages !== "object" || Array.isArray(stages)
+      || Object.keys(stages).some(name => !STAGE_NAMES.includes(name))
+      || STAGE_NAMES.some(name => (manifest.stages[name].artifact !== null) !== Object.hasOwn(stages, name))) {
+    throw new Error("The exported stage records do not match the manifest.");
+  }
+  return bundle;
+}
+
+async function portableComparisonInput(file) {
+  const { manifest, report, stages } = await readPortableBundle(file);
+  return { summary: summarizeRunData(manifest, report, stages.prove), errors: [] };
+}
+
 function runRunsCommand(args, { asJson, outputRoot = DEFAULT_PATHS.outputRoot } = {}) {
   let limit, before;
   for (let i = 0; i < args.length; i++) {
@@ -2568,6 +2600,7 @@ async function runCompareCommand(args, { asJson, outputRoot = DEFAULT_PATHS.outp
   let pageLimit, before = null, page;
   const scalarFields = COMPARED_FIELDS.filter(field => field !== "requested_settings" && field !== "stages");
   let againstRoot;
+  let bundleFiles;
   let targetMode;
   let format;
   for (let i = 0; i < args.length; i++) {
@@ -2575,6 +2608,12 @@ async function runCompareCommand(args, { asJson, outputRoot = DEFAULT_PATHS.outp
     if (token === "--json" || token === "--markdown") {
       if (format) throw new UsageError("Choose one comparison output format");
       format = token;
+    } else if (token === "--bundles") {
+      if (bundleFiles) throw new UsageError("Use --bundles only once.");
+      bundleFiles = [args[++i], args[++i]];
+      if (bundleFiles.some(file => !file?.trim() || file.startsWith("-"))) {
+        throw new UsageError("Use --bundles with two export files.");
+      }
     } else if (token === "--pair-page") {
       const value = args[++i];
       if (targetMode || !/^(?:[1-9]|1[0-9]|2[0-5])$/.test(value)) throw new UsageError("Use one --pair-page size from 1 to 25.");
@@ -2635,25 +2674,29 @@ async function runCompareCommand(args, { asJson, outputRoot = DEFAULT_PATHS.outp
   if (paired && (ids.length || !againstRoot)) {
     throw new UsageError("Use --pair or --pair-page with --against-root and no positional run IDs");
   }
-  if (!paired && ids.length !== (batch ? 1 : 2)) {
+  if (bundleFiles && (ids.length || batch || againstRoot !== undefined)) {
+    throw new UsageError("Use --bundles without saved runs or store options.");
+  }
+  if (!paired && !bundleFiles && ids.length !== (batch ? 1 : 2)) {
     throw new UsageError("Usage: aas compare <reference> <run-id> or aas compare <reference> --against <run-id> ...");
   }
-  if (!batch) targets.push(ids[1]);
-  assertRunsDirectory(outputRoot);
+  const portable = bundleFiles ? await Promise.all(bundleFiles.map(portableComparisonInput)) : null;
+  if (!batch) targets.push(portable ? portable[1].summary.run_id : ids[1]);
+  if (!portable) assertRunsDirectory(outputRoot);
   if (againstRoot !== undefined) assertRunsDirectory(againstRoot);
   if (pageLimit) {
     const { pairedRunPage } = await import("./case-review.mjs");
     page = pairedRunPage(outputRoot, againstRoot, before, pageLimit);
     targets.push(...page.candidates);
   }
-  const reference = paired ? null : comparisonInput("left", ids[0], outputRoot);
+  const reference = paired ? null : portable?.[0] ?? comparisonInput("left", ids[0], outputRoot);
   const missingFields = summary => [...present].filter(field => {
     const value = summary?.[field];
     return value == null || (typeof value === "string" && !value.trim());
   });
   const comparisons = targets.map((id) => {
     const left = reference ?? comparisonInput("left", id, outputRoot);
-    const result = compareSummaries(left, comparisonInput("right", id, againstRoot ?? outputRoot));
+    const result = compareSummaries(left, portable?.[1] ?? comparisonInput("right", id, againstRoot ?? outputRoot));
     const changed = result.differences.map(({ field }) => field)
       .filter(field => allowed.size ? !allowed.has(field) : required.has(field));
     const missing = { left: missingFields(result.left), right: missingFields(result.right) };
@@ -3197,9 +3240,12 @@ export async function main(argv = process.argv.slice(2), options = {}) {
   }
   if (command === "inspect") {
     try {
-      const { parseInspectArgs, inspectCase, renderCaseMarkdown } = await import("./case-review.mjs");
-      const { runId, outputRoot, format } = parseInspectArgs(argv.slice(1));
-      const review = inspectCase(runId, { outputRoot });
+      const { parseInspectArgs, inspectCase, inspectBundle, renderCaseMarkdown } = await import("./case-review.mjs");
+      const { runId, outputRoot, format, bundle } = parseInspectArgs(argv.slice(1));
+      const review = bundle ? inspectBundle(await readPortableBundle(bundle, options.stdin)) : inspectCase(runId, { outputRoot });
+      if (bundle && review.verification_readiness.state === "ready") {
+        review.verification_readiness.next_step = "Run aas replay on the original export to verify the evidence.";
+      }
       process.stdout.write(format === "json" ? JSON.stringify({ ok: true, ...review }, null, 2) + "\n" : renderCaseMarkdown(review));
       process.exitCode = 0;
     } catch (error) {
@@ -3230,6 +3276,9 @@ export async function main(argv = process.argv.slice(2), options = {}) {
   }
   if (command === "runs" || command === "cases" || command === "insights" || command === "compare" || command === "prune") {
     try {
+      if (command === "compare" && argv.includes("--bundles") && argv.includes("--root")) {
+        throw new UsageError("Use --bundles without --root.");
+      }
       const { args, outputRoot } = parseRootArgs(argv.slice(1));
       if (command === "runs") runRunsCommand(args, { asJson, outputRoot });
       else if (command === "insights") process.exitCode = (await import("./case-insights.mjs")).runInsights(args, outputRoot);
