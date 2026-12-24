@@ -351,9 +351,9 @@ Usage:
   aas inspect <run-id> [--root output-dir] [--json|--markdown]
   aas inspect --bundle <file|-> [--json|--markdown]
   aas runs [--root output-dir] [--limit 1..50] [--before run-id] [--json]
-  aas insights [--root output-dir] [--select run-id ...] [--rate-policy ID] [--max-increase measure points] [--min-sample N] [--before run-id] [--limit 1..50] [--pages 1..10] [--compare-days earlier later | --compare-periods start end start end] [--rate-revision component sha] [--max-rate measure percent [--rate-domain refund|inventory|unknown]] [--action-outcomes] [--require-consistent-actions] [--by-domain] [--by-revision component] [--require-readable] [--json]
+  aas insights [--root output-dir] [--select run-id ...] [--rate-policy ID] [--max-increase measure points] [--min-sample N] [--before run-id] [--limit 1..50] [--pages 1..10] [--compare-days earlier later | --compare-periods start end start end] [--rate-revision component sha] [--max-rate measure percent [--rate-domain refund|inventory|unknown]] [--action-outcomes] [--failed-rules] [--require-consistent-actions] [--by-domain] [--by-revision component] [--require-readable] [--json]
   aas desk help
-  aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--select run-id ...] [--policy-id ID] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--day YYYY-MM-DD|undated | --between-days start end] [--attention reason] [--revision component sha|missing|invalid|conflicting] [--measure name] [--sample counted|eligible|excluded] [--unreadable-stage any|decide|act|prove] [--same-action-as run-id] [--search text] [--json]
+  aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--select run-id ...] [--policy-id ID] [--failed-rule ID] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--day YYYY-MM-DD|undated | --between-days start end] [--attention reason] [--revision component sha|missing|invalid|conflicting] [--measure name] [--sample counted|eligible|excluded] [--unreadable-stage any|decide|act|prove] [--same-action-as run-id] [--search text] [--json]
   aas compare --bundles <left-file> <right-file> [--require-identical | --require-same field] [--require-present field] [--json|--markdown]
   aas compare <run-id> <run-id> [--require-identical | --require-same field] [--require-present field] [--root output-dir] [--against-root output-dir] [--json|--markdown]
   aas compare --pair-page 1..25 [--before run-id] --against-root output-dir [--root output-dir] [--require-identical | --allow-change field] [--json|--markdown]
@@ -428,6 +428,8 @@ Options:
   --pages 1..10            Combine pages for cases, insights or verify --all (default: 1)
   --select run-id          List, summarize or verify 1 to 50 distinct cases in the given order
   --policy-id ID           Match the exact recorded policy ID in cases
+  --failed-rule ID         Find cases that failed this exact recorded rule
+  --failed-rules           Rank failed rules within policies in insights
   --require-verified       Fail an empty batch or any case without verified proof
   --all                    verify: re-verify saved cases newest first and
                            name the verifier revisions (exit 1 on a conflicting,
@@ -1701,7 +1703,7 @@ export function reviewOptions(options) {
  * included: callers get identities, statuses, outcomes, digests, and
  * component revisions only.
  */
-export function summarizeRun(runId, { outputRoot = DEFAULT_PATHS.outputRoot } = {}) {
+export function summarizeRun(runId, { outputRoot = DEFAULT_PATHS.outputRoot, includeRules = false } = {}) {
   // Same store rule as list, export, and prune. Otherwise a symlinked runs
   // directory is followed and comparison reads the link target.
   assertRunsDirectory(outputRoot);
@@ -1710,13 +1712,22 @@ export function summarizeRun(runId, { outputRoot = DEFAULT_PATHS.outputRoot } = 
   const report = readRunReport(bundleDir, manifest);
   if (manifest.run_id !== runId || report?.run_id !== runId) throw new Error("Case identity does not match its directory.");
   const artifacts_unreadable = [];
-  let proof = null;
+  let proof = null, rules = null;
   for (const name of STAGE_NAMES) {
     const artifact = readStageArtifact(bundleDir, manifest, name);
+    if (includeRules && name === "decide") rules = artifact.value?.rule_results;
     if (artifact.unreadable) artifacts_unreadable.push(name);
     if (name === "prove") proof = artifact.value;
   }
-  return summarizeRunData(manifest, report, proof, artifacts_unreadable);
+  const row = summarizeRunData(manifest, report, proof, artifacts_unreadable);
+  if (includeRules) {
+    const usable = Array.isArray(rules) && rules.every(rule =>
+      typeof rule?.passed === "boolean" && typeof rule.rule_id === "string" && rule.rule_id.trim());
+    row.failed_rule_ids = usable
+      ? [...new Set(rules.filter(rule => !rule.passed).map(rule => rule.rule_id))]
+      : null;
+  }
+  return row;
 }
 
 /** Build the history row from the data already read for this inspection or listing. */
@@ -2565,6 +2576,7 @@ async function runCasesCommand(args, { asJson, outputRoot = DEFAULT_PATHS.output
     }
   }
   if (!asJson) {
+    if (page.rules_unavailable?.length) process.stdout.write("rules unavailable: " + JSON.stringify(page.rules_unavailable) + "\n");
     process.stdout.write(`scanned: ${page.scanned}\n`);
     for (const runId of page.unavailable) process.stdout.write(`unavailable: ${runId}\n`);
     process.stdout.write(`next_cursor: ${page.next_cursor ?? "none"}\n`);

@@ -129,11 +129,13 @@ function assertPolicyId(value) {
   }
 }
 
-export function listCasePage({ outputRoot = DEFAULT_PATHS.outputRoot, before = null, limit = 25, day = null, betweenDays = null, attention = null, domain = null, outcome = null, unreadableStage = null, search = null, measure = null, sample = null, sameActionAs = null, revision = null, selected = null, policyId = null } = {}, pages = 1) {
+export function listCasePage({ outputRoot = DEFAULT_PATHS.outputRoot, before = null, limit = 25, day = null, betweenDays = null, attention = null, domain = null, outcome = null, unreadableStage = null, search = null, measure = null, sample = null, sameActionAs = null, revision = null, selected = null, policyId = null, failedRule = null, includeRules = false } = {}, pages = 1) {
   assertPageOptions(before, limit, pages);
   assertCaseFilters(day, betweenDays, attention);
   assertSelection(selected, before, limit, pages);
   if (policyId !== null) assertPolicyId(policyId);
+  const readRules = includeRules || failedRule !== null;
+  const missingRules = [];
   assertRevision(revision);
   assertMeasureOptions(measure, sample);
   if (domain !== null && !['refund','inventory','unknown'].includes(domain)) throw new Error('Domain filter must be refund, inventory, or unknown.');
@@ -146,7 +148,7 @@ export function listCasePage({ outputRoot = DEFAULT_PATHS.outputRoot, before = n
   let reference;
   if (sameActionAs !== null) {
     if (!isValidRunId(sameActionAs) || sameActionAs.length > 255) throw new Error('Invalid reference run ID.');
-    reference = summarizeRun(sameActionAs, { outputRoot });
+    reference = summarizeRun(sameActionAs, { outputRoot, includeRules: readRules });
     if (typeof reference.action_id !== 'string' || !reference.action_id.trim()) {
       throw new Error('The reference has no recorded action ID.');
     }
@@ -154,7 +156,7 @@ export function listCasePage({ outputRoot = DEFAULT_PATHS.outputRoot, before = n
   const cases = [], unavailable = [];
   for (const runId of candidates) {
     try {
-      const summary = reference?.run_id === runId ? reference : summarizeRun(runId, { outputRoot });
+      const summary = reference?.run_id === runId ? reference : summarizeRun(runId, { outputRoot, includeRules: readRules });
       if (policyId !== null && summary.policy_id !== policyId) continue;
       if (reference && summary.action_id !== reference.action_id) continue;
       if (revision && revisionOf(summary, revision.component) !== revision.value.toLowerCase()) continue;
@@ -178,11 +180,16 @@ export function listCasePage({ outputRoot = DEFAULT_PATHS.outputRoot, before = n
         if (unreadableStage === "any" ? stages.length === 0 : !stages.includes(unreadableStage)) continue;
       }
       if (search !== null && !['run_id','domain','policy_id','action_id','outcome','review_verdict','evidence_digest'].some(key => typeof summary[key] === 'string' && summary[key].toLowerCase().includes(search.trim().toLowerCase()))) continue;
+      if (failedRule !== null) {
+        if (summary.failed_rule_ids === null) missingRules.push(runId);
+        if (!summary.failed_rule_ids?.includes(failedRule)) continue;
+      }
       cases.push(summary);
     }
     catch { unavailable.push(runId); }
   }
-  return { cases, next_cursor, scanned: candidates.length, unavailable };
+  return { cases, next_cursor, scanned: candidates.length, unavailable,
+    ...(failedRule === null ? {} : {rules_unavailable: missingRules}) };
 }
 
 export const VERIFY_STATUSES = Object.freeze(["verified", "unavailable", "conflicting", "unsupported", "unreadable", "error"]);
@@ -292,6 +299,14 @@ export function parseCasePageArgs(args) {
       (result.selected ??= []).push(args[++i]);
       continue;
     }
+    if (key === "--failed-rule") {
+      const id = args[++i];
+      if (result.failedRule !== undefined || !id?.trim() || id.startsWith("--")) {
+        throw new Error('Provide one failed rule ID.');
+      }
+      result.failedRule = id;
+      continue;
+    }
     if (key === "--policy-id") {
       if (result.policyId !== undefined) throw new Error('Repeated --policy-id option.');
       result.policyId = args[++i];
@@ -315,7 +330,7 @@ export function parseCasePageArgs(args) {
       assertRevision(result.revision);
       continue;
     }
-    if (!["--before", "--limit", "--pages", "--day", "--attention", "--domain", "--outcome", "--measure", "--sample", "--unreadable-stage", "--search"].includes(key) || i + 1 >= args.length || Object.hasOwn(result, field)) throw new Error("Usage: aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--select run-id ...] [--policy-id ID] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--day YYYY-MM-DD|undated | --between-days start end] [--attention reason] [--revision component sha|missing|invalid|conflicting] [--measure name] [--sample counted|eligible|excluded] [--unreadable-stage any|decide|act|prove] [--same-action-as run-id] [--search text] [--json]");
+    if (!["--before", "--limit", "--pages", "--day", "--attention", "--domain", "--outcome", "--measure", "--sample", "--unreadable-stage", "--search"].includes(key) || i + 1 >= args.length || Object.hasOwn(result, field)) throw new Error("Usage: aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--select run-id ...] [--policy-id ID] [--failed-rule ID] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--day YYYY-MM-DD|undated | --between-days start end] [--attention reason] [--revision component sha|missing|invalid|conflicting] [--measure name] [--sample counted|eligible|excluded] [--unreadable-stage any|decide|act|prove] [--same-action-as run-id] [--search text] [--json]");
     const value = args[++i];
     if (key === "--unreadable-stage") assertUnreadableStage(value);
     if (key === "--search" && value.startsWith("-")) throw new Error("Missing value for cases option: --search");

@@ -727,3 +727,32 @@ test('reconcile recorded outcomes across pages without treating incomplete actio
   for (const id of ['b','d','e','missing']) assert.equal(run('--select','a','--select',id).status, 1);
   assert.equal(run('--before','a').status, 1);
 });
+
+test('failed rules separate policies, deduplicate within a case and preserve unknown results', t => {
+  const root = mkdtempSync(join(tmpdir(), 'aas-rule-history-'));
+  t.after(() => rmSync(root, {recursive:true, force:true}));
+  for (const [id, policy, ids] of [['a', 'first', ['items','items']], ['b', 'first', ['items','owner']],
+                                  ['c', 'first', []], ['d', 'other', ['items']], ['e','first',null]]) {
+    writeCase(root, id);
+    const dir = join(root, 'runs', id), reportFile = join(dir, 'report.json');
+    const report = JSON.parse(readFileSync(reportFile));
+    report.stages.decide.policy_id = policy;
+    writeFileSync(reportFile, JSON.stringify(report));
+    writeFileSync(join(dir, 'stages/decide.json'), ids ? JSON.stringify({rule_results:[
+      {rule_id:'not-failed', passed:true}, ...ids.map(rule_id => ({rule_id, passed:false}))]}) : '{');
+  }
+  const run = (...args) => spawnSync(process.execPath, [cli, ...args, '--root', root, '--json'], {encoding:'utf8'});
+  const cases = JSON.parse(run('cases','--policy-id','first','--failed-rule','items').stdout);
+  assert.deepEqual(cases.cases.map(row => row.run_id), ['b','a']);
+  assert.deepEqual(cases.rules_unavailable, ['e']);
+  assert.deepEqual(JSON.parse(run('cases','--failed-rule','Items').stdout).cases, []);
+  assert.equal(run('cases','--failed-rule').status, 2);
+  assert.equal(run('cases','--failed-rule','items','--failed-rule','owner').status, 2);
+  const result = JSON.parse(run('insights','--failed-rules').stdout).failed_rules;
+  assert.deepEqual(result.unavailable, ['e']);
+  assert.equal(result.measured, 4);
+  assert.equal(result.groups.length, 3);
+  assert.deepEqual(result.groups[0], {policy_id:'first',rule_id:'items',count:2,run_ids:['b','a']});
+  assert.deepEqual(JSON.parse(run('insights','--failed-rules','--select','c').stdout).failed_rules.groups, []);
+  assert.equal(JSON.parse(run('insights').stdout).failed_rules, undefined);
+});
