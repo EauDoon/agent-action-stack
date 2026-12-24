@@ -104,3 +104,14 @@ aas cases --policy-id demo --failed-rule items --limit 50
 ```
 
 The first command ranks each policy and rule by the number of affected runs. Repeated failures within one run count once. The second finds matching cases by exact, case-sensitive ID. Both inspect the same bounded page of saved artifacts. Keep the cursor and page options aligned when you switch commands. Missing or incomplete rule results are listed separately. No policy runs again.
+
+## Review a shortlist
+
+```sh
+aas inspect --select case-b --select case-a --json
+aas inspect --bundle candidate.json --require-ready
+```
+
+Repeat `--select` for up to 50 distinct saved IDs. The Markdown reports and the JSON `reviews` array follow your selection order. Unreadable or absent IDs appear separately under `unavailable` and cause exit 1. You still get the other reports.
+
+Use `--require-ready` on one case, a shortlist or an export to stop a handoff if any report shows conflicting or unavailable evidence. The command keeps the reports, exits 1 and sets JSON `ok` to false. Without this option, readable cases can have any readiness state. Readiness only describes the saved records. Use `aas verify` or `aas replay` for receipt verification.

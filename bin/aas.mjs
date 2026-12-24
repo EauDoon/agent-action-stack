@@ -348,8 +348,9 @@ Usage:
   aas verify <run-id> [--root output-dir] [--json]
   aas verify --all [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--require-verified] [--json]
   aas verify --select run-id [--select run-id ...] [--root output-dir] [--require-verified] [--json]
-  aas inspect <run-id> [--root output-dir] [--json|--markdown]
-  aas inspect --bundle <file|-> [--json|--markdown]
+  aas inspect <run-id> [--root output-dir] [--require-ready] [--json|--markdown]
+  aas inspect --select run-id [--select run-id ...] [--root output-dir] [--require-ready] [--json|--markdown]
+  aas inspect --bundle <file|-> [--require-ready] [--json|--markdown]
   aas runs [--root output-dir] [--limit 1..50] [--before run-id] [--json]
   aas insights [--root output-dir] [--select run-id ...] [--rate-policy ID] [--max-increase measure points] [--min-sample N] [--before run-id] [--limit 1..50] [--pages 1..10] [--compare-days earlier later | --compare-periods start end start end] [--rate-revision component sha] [--max-rate measure percent [--rate-domain refund|inventory|unknown]] [--action-outcomes] [--failed-rules] [--require-consistent-actions] [--by-domain] [--by-revision component] [--require-readable] [--json]
   aas desk help
@@ -426,7 +427,8 @@ Options:
                            Require readable cases with action IDs and one known outcome per ID
   --require-readable       insights: fail on empty, unreadable or damaged pages
   --pages 1..10            Combine pages for cases, insights or verify --all (default: 1)
-  --select run-id          List, summarize or verify 1 to 50 distinct cases in the given order
+  --select run-id          List, summarize, inspect or verify 1 to 50 distinct cases in order
+  --require-ready          inspect: exit 1 unless all cases are ready for verification
   --policy-id ID           Match the exact recorded policy ID in cases
   --failed-rule ID         Find cases that failed this exact recorded rule
   --failed-rules           Rank failed rules within policies in insights
@@ -3252,14 +3254,36 @@ export async function main(argv = process.argv.slice(2), options = {}) {
   }
   if (command === "inspect") {
     try {
-      const { parseInspectArgs, inspectCase, inspectBundle, renderCaseMarkdown } = await import("./case-review.mjs");
-      const { runId, outputRoot, format, bundle } = parseInspectArgs(argv.slice(1));
+      const { parseInspectArgs, inspectCase, inspectBundle, renderCaseMarkdown, markdownText } = await import("./case-review.mjs");
+      const { runId, outputRoot, format, bundle, selected, requireReady } = parseInspectArgs(argv.slice(1));
+      const meetsRequirement = review => !requireReady || review.verification_readiness.state === "ready";
+      if (selected) {
+        const reviews = [];
+        const unavailable = [];
+        for (const id of selected) {
+          try {
+            reviews.push(inspectCase(id, { outputRoot }));
+          } catch {
+            unavailable.push(id);
+          }
+        }
+        const ok = unavailable.length === 0 && reviews.every(meetsRequirement);
+        if (format === "json") {
+          process.stdout.write(JSON.stringify({ ok, reviews, unavailable }, null, 2) + "\n");
+        } else {
+          for (const review of reviews) process.stdout.write(renderCaseMarkdown(review) + "\n");
+          for (const id of unavailable) process.stdout.write("Unavailable case: " + markdownText(id) + "\n");
+        }
+        process.exitCode = ok ? 0 : 1;
+        return;
+      }
       const review = bundle ? inspectBundle(await readPortableBundle(bundle, options.stdin)) : inspectCase(runId, { outputRoot });
       if (bundle && review.verification_readiness.state === "ready") {
         review.verification_readiness.next_step = "Run aas replay on the original export to verify the evidence.";
       }
-      process.stdout.write(format === "json" ? JSON.stringify({ ok: true, ...review }, null, 2) + "\n" : renderCaseMarkdown(review));
-      process.exitCode = 0;
+      const ok = meetsRequirement(review);
+      process.stdout.write(format === "json" ? JSON.stringify({ ok, ...review }, null, 2) + "\n" : renderCaseMarkdown(review));
+      process.exitCode = ok ? 0 : 1;
     } catch (error) {
       const usage = error instanceof UsageError;
       writeCliError(error, { asJson, usage }); process.exitCode = usage ? 2 : 1;

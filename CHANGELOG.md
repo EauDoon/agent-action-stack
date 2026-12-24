@@ -8,6 +8,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Inspect an ordered shortlist of cases and optionally require every case or export to be ready for verification.
 - Rank recurring rule failures by policy and list affected cases by exact failed rule ID.
 - Inspect an exported case from a file or pipe and compare two exports without access to the original run store.
 - Export the latest saved case in one command with `aas export --latest` and browse run history with `aas runs --limit N --before ID`, including unreadable entries.

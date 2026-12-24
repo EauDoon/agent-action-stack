@@ -438,9 +438,18 @@ export function renderCaseMarkdown(review) {
 
 export function parseInspectArgs(args) {
   let runId=null, outputRoot=DEFAULT_PATHS.outputRoot, format=null, seenRoot=false, bundle=null;
+  const selected = [];
+  let requireReady = false;
   for(let index=0;index<args.length;index++) {
     const token=args[index];
-    if(token==='--bundle') {
+    if (token === '--select') {
+      const id = args[++index];
+      if (!isValidRunId(id) || id.length > 200) throw new UsageError('Use --select with a saved run ID.');
+      selected.push(id);
+    } else if (token === '--require-ready') {
+      if (requireReady) throw new UsageError('Use --require-ready only once.');
+      requireReady = true;
+    } else if(token==='--bundle') {
       const source=args[++index];
       if(bundle!==null || !source?.trim() || (source.startsWith('-') && source!=='-')) {
         throw new UsageError('Use --bundle with one file or - for stdin.');
@@ -456,12 +465,18 @@ export function parseInspectArgs(args) {
       throw new UsageError('Usage: aas inspect <run-id> [--root output-dir] [--json|--markdown]');
     } else runId=token;
   }
+  const options = {format: format ?? 'markdown', ...(requireReady ? {requireReady} : {})};
+  if (selected.length) {
+    if (runId !== null || bundle !== null) throw new UsageError('Use --select without a positional ID or --bundle.');
+    assertSelection(selected, null, 25, 1);
+    return {selected, outputRoot, ...options};
+  }
   if(bundle!==null) {
     if(runId!==null || seenRoot) throw new UsageError('Use --bundle without a run ID or --root.');
-    return {bundle,format:format??'markdown'};
+    return {bundle, ...options};
   }
   if(runId===null) throw new UsageError('inspect requires a saved run ID.');
-  return {runId,outputRoot,format:format??'markdown'};
+  return {runId, outputRoot, ...options};
 }
 
 export function renderComparisonMarkdown(result) {
