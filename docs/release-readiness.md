@@ -25,9 +25,9 @@ Before tagging, review the complete diff since the last release, including earli
 
 - [ ] Review the final raw tree and changed-file list.
 - [ ] Confirm `stack-lock.json` still contains the approved public URLs and commits:
-  - Constitutional Agent Testbench: `f2085be3ef06a13d2cf12ec53030ed8f501fb6f6` (release `v0.6.0`, [PR #63](https://github.com/EauDoon/constitutional-agent-testbench/pull/63))
-  - Consequence Rail: `9860349211982b65b829e1b0a81b7009326f8dd5` (release `v0.4.0`, [PR #73](https://github.com/EauDoon/consequence-rail/pull/73))
-  - MandateBound: `af6cbbdb77739fbb382bb36288084060b32ae348` (release `v2.1.0`, [PR #109](https://github.com/EauDoon/mandatebound/pull/109))
+  - Constitutional Agent Testbench: `f4f4aabc81796f7a2fef7914f119abbc8b5dc8a8` (release `v2.12.0`, [PR #132](https://github.com/EauDoon/constitutional-agent-testbench/pull/132))
+  - Consequence Rail: `a8005ea77f493701a18ad2bf4e966382819eccea` (release `v2.2.0`, [PR #130](https://github.com/EauDoon/consequence-rail/pull/130))
+  - MandateBound: `38e4ca5bc3f511daed93aa662ff012a6271e1ec2` (release `v2.2.0`, [PR #170](https://github.com/EauDoon/mandatebound/pull/170))
 - [ ] Run bootstrap from a clean workspace and verify detached, clean, exact dependency checkouts.
 - [ ] Confirm no private repository, credential, or production endpoint is referenced.
 

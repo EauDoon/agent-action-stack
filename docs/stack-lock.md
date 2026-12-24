@@ -107,7 +107,16 @@ caller-pinned CasePack checkpoint trust snapshots using its existing strict key
 validator. Ordinary valid evidence retains the same format; neither update
 rewrites old artifacts.
 
-The current pins are Consequence Rail 0.4.0, MandateBound 2.1.0, and
+The current pins are Consequence Rail 2.2.0, MandateBound 2.2.0, and
+Constitutional Agent Testbench 2.12.0, each at its release merge commit. The
+Testbench change is the one you can see: `--policy-file` now accepts policy
+schemas 1.1 and 1.2, including every policy that `draft-policy` writes. The
+fault lists, exit codes and artifact formats that the stack uses are the same.
+Cases saved under the previous pins still replay:
+`fixtures/v2.10.0-pins-compensated-review.json` was saved with
+`aas demo --fault remedy-lost-response-after-commit --prove rail` under them.
+
+Release 2.10.0 pinned Consequence Rail 0.4.0, MandateBound 2.1.0, and
 Constitutional Agent Testbench 0.6.0, each at its release merge commit. Rail
 0.4.0 adds features the stack does not call and changes no artifact format.
 MandateBound 2.1.0 changes how AP2 evidence resolves, which the stack does not

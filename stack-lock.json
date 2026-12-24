@@ -4,7 +4,7 @@
     {
       "name": "constitutional-agent-testbench",
       "repository": "https://github.com/EauDoon/constitutional-agent-testbench.git",
-      "commit": "f2085be3ef06a13d2cf12ec53030ed8f501fb6f6",
+      "commit": "f4f4aabc81796f7a2fef7914f119abbc8b5dc8a8",
       "expected_entrypoints": [
         "pyproject.toml",
         "src/constitutional_agent_testbench/cli.py"
@@ -13,7 +13,7 @@
     {
       "name": "consequence-rail",
       "repository": "https://github.com/EauDoon/consequence-rail.git",
-      "commit": "9860349211982b65b829e1b0a81b7009326f8dd5",
+      "commit": "a8005ea77f493701a18ad2bf4e966382819eccea",
       "expected_entrypoints": [
         "package.json",
         "cmd/crctl.js"
@@ -22,7 +22,7 @@
     {
       "name": "mandatebound",
       "repository": "https://github.com/EauDoon/mandatebound.git",
-      "commit": "af6cbbdb77739fbb382bb36288084060b32ae348",
+      "commit": "38e4ca5bc3f511daed93aa662ff012a6271e1ec2",
       "expected_entrypoints": [
         "package.json",
         "package-lock.json",

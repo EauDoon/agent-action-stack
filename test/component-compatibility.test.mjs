@@ -130,3 +130,19 @@ test("disputed refund case saved under the 0.3.0 pins still replays", () => {
   assert.equal(result.ok, true, JSON.stringify(result));
   assert.ok(result.checks.every((check) => check.passed));
 });
+
+test("compensated refund case saved under the 2.10.0 pins still replays", () => {
+  // Saved by release 2.10.0's pins, Rail 9860349 and MandateBound af6cbbd, with
+  // `aas demo --fault remedy-lost-response-after-commit --prove rail`.
+  const saved = JSON.parse(readFileSync(new URL("../fixtures/v2.10.0-pins-compensated-review.json", import.meta.url), "utf8"));
+  const recorded = Object.fromEntries(saved.manifest.component_provenance.map((entry) => [entry.name, entry.commit]));
+  assert.equal(recorded["constitutional-agent-testbench"], "f2085be3ef06a13d2cf12ec53030ed8f501fb6f6");
+  assert.equal(recorded["consequence-rail"], "9860349211982b65b829e1b0a81b7009326f8dd5");
+  assert.equal(recorded.mandatebound, "af6cbbdb77739fbb382bb36288084060b32ae348");
+  assert.equal(saved.report.stages.act.outcome, "compensated");
+  assert.equal(saved.report.stages.act.fault, "remedy-lost-response-after-commit");
+  assert.equal(saved.report.stages.prove.review_verdict, "recorded");
+  const result = replayBundle(saved);
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.ok(result.checks.every((check) => check.passed));
+});

@@ -23,6 +23,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const REPOSITORY_URL = "https://github.com/EauDoon/agent-action-stack";
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const RELEASED_HEADING = /^\[(\d+\.\d+\.\d+)\] - (\d{4}-\d{2}-\d{2})$/;
+/** Recorded in the changelog but never tagged, so GitHub has no page to link to. */
+const UNTAGGED_VERSIONS = new Set(Array.from({ length: 10 }, (_, minor) => `2.${minor}.0`));
 const LINK_DEFINITION = /^\[([^\]]+)\]:\s+(\S+)\s*$/;
 export const CHANGELOG_CATEGORIES = Object.freeze(["Added", "Changed", "Deprecated", "Removed", "Fixed", "Security"]);
 
@@ -157,10 +159,15 @@ export function checkReleaseConsistency({ pkg, lock, changelog, readiness, stack
     }
   }
 
-  // Every heading resolves to a link, and released links name their tags.
+  // Every tagged heading resolves to a link, and released links name their tags.
+  const tagged = released.filter((section) => !UNTAGGED_VERSIONS.has(section.label));
   for (const section of sections) {
     if (section.label === null) continue;
     const link = links.get(section.label);
+    if (UNTAGGED_VERSIONS.has(section.label)) {
+      if (link) problems.push(`CHANGELOG.md:${link.line} [${section.label}] must have no link; v${section.label} was never tagged.`);
+      continue;
+    }
     if (!link) {
       problems.push(`CHANGELOG.md has no [${section.label}] link definition.`);
       continue;
@@ -169,12 +176,12 @@ export function checkReleaseConsistency({ pkg, lock, changelog, readiness, stack
       problems.push(`CHANGELOG.md:${link.line} [${section.label}] must link into ${REPOSITORY_URL}.`);
       continue;
     }
-    const position = released.indexOf(section);
+    const position = tagged.indexOf(section);
     let expected = null;
-    if (section.label === "Unreleased" && released.length > 0) {
-      expected = `${REPOSITORY_URL}/compare/v${released[0].label}...HEAD`;
+    if (section.label === "Unreleased" && tagged.length > 0) {
+      expected = `${REPOSITORY_URL}/compare/v${tagged[0].label}...HEAD`;
     } else if (position >= 0) {
-      const previous = released[position + 1];
+      const previous = tagged[position + 1];
       expected = previous
         ? `${REPOSITORY_URL}/compare/v${previous.label}...v${section.label}`
         : `${REPOSITORY_URL}/releases/tag/v${section.label}`;
