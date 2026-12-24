@@ -12,6 +12,12 @@ Commands here use `aas`. Run `npm link` once in the checkout to install that nam
 | Did a restored store come back the same? | `aas compare --pair-page 25 --against-root restored` |
 | How often do runs fail, and is that getting worse? | `aas insights` |
 
+## Find a run to hand off
+
+Use `aas export --latest --out case.json` to export the most recently saved case in one step. A missing or stale pointer stops the export. To choose an older case, start with `aas runs --limit 10 --json` and export its ID with `aas export RUN_ID --out case.json`.
+
+A page reads up to 50 manifests in descending run ID order. Repeat the same command with `--before RUN_ID` using `next_cursor` until it is null. A page may contain only unreadable entries. Their IDs appear under `unavailable` and count toward `scanned`. Without either paging option, `aas runs` keeps listing all readable runs.
+
 ## Verify a batch
 
 Verify up to 60 saved cases in one report:

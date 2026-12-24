@@ -4317,3 +4317,50 @@ test("cases usage error names --root like the help text", async () => {
   assert.equal(repeated.exitCode, 2);
   assert.match(repeated.stderr, /Usage: aas cases \[--root output-dir\] \[--before run-id\]/);
 });
+
+test("export --latest uses the saved pointer even when another ID sorts first", async () => {
+  const root = tempRoot();
+  for (const runId of ["z-last", "a-pointed"]) {
+    await runDemo([], stubOptions(root, { runId }));
+  }
+  const run = (...args) => captureMain(["export", "--root", root, ...args]);
+  const explicit = await run("a-pointed");
+  assert.equal(explicit.exitCode, 0);
+  const direct = await run("--latest");
+  assert.equal(direct.exitCode, 0);
+  assert.equal(direct.stdout, explicit.stdout);
+  const out = join(root, "handoff.json");
+  assert.equal((await run("--latest", "--out", out)).exitCode, 0);
+  assert.equal(readFileSync(out, "utf8"), explicit.stdout);
+  for (const args of [["--latest", "z-last"], ["a-pointed", "--latest"], ["--latest", "--latest"]]) {
+    assert.equal((await run(...args)).exitCode, 2);
+  }
+  writeFileSync(join(root, "latest.json"), JSON.stringify({run_id:"gone", manifest:"runs/gone/manifest.json"}));
+  assert.equal((await run("--latest", "--out", out, "--overwrite")).exitCode, 1);
+  assert.equal(readFileSync(out, "utf8"), explicit.stdout);
+  assert.equal((await captureMain(["export", "--latest", "--root", tempRoot()])).exitCode, 1);
+});
+
+test("runs pages account for every scanned ID and advance over unreadable manifests", async () => {
+  const root = tempRoot();
+  for (const runId of ["a", "b", "c", "d", "e"]) await runDemo([], stubOptions(root, { runId }));
+  for (const id of ["b", "c"]) writeFileSync(join(root, "runs", id, "manifest.json"), "{");
+  const run = (...args) => captureMain(["runs", "--root", root, ...args]);
+  const page = async (...args) => JSON.parse((await run("--json", "--limit", "2", ...args)).stdout);
+  const first = await page();
+  assert.deepEqual(first.runs.map(row => row.run_id), ["e", "d"]);
+  assert.equal(first.next_cursor, "d");
+  const second = await page("--before", first.next_cursor);
+  assert.deepEqual(second, {ok:true, runs:[], scanned:2, unavailable:["c","b"], next_cursor:"b"});
+  const last = await page("--before", second.next_cursor);
+  assert.equal(last.next_cursor, null);
+  assert.deepEqual(last.runs.map(row => row.run_id), ["a"]);
+  assert.equal((await page("--before", "a")).scanned, 0);
+  assert.match((await run("--before", "d", "--limit", "2")).stdout, /unavailable: c[\s\S]*--before b/);
+  const all = JSON.parse((await run("--json")).stdout);
+  assert.deepEqual(all, {ok:true, runs:[...first.runs,...last.runs]});
+  for (const args of [["--limit", "0"], ["--limit", "51"], ["--limit", "1.5"], ["--before"],
+    ["--before", "d", "--before", "a"], ["--limit", "2", "--limit", "2"]]) {
+    assert.equal((await run(...args)).exitCode, 2);
+  }
+});
