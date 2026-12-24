@@ -2739,6 +2739,37 @@ test('case reviews explain verification readiness without claiming receipt verif
     const report=inspectCase(runId,{outputRoot});assert.equal(report.verification_readiness.state,state);
     const md=renderCaseMarkdown(report);assert.match(md,/## Verification next step/);assert.match(md,/Receipt verification was not performed/);
     if(state==='ready') assert.match(md,/aas verify ready/);
+    const gate = await captureMain(["inspect", runId, "--root", outputRoot, "--require-ready", "--json"]);
+    assert.equal(gate.exitCode, state === "ready" ? 0 : 1);
+    assert.equal(JSON.parse(gate.stdout).ok, state === "ready");
+  }
+  const inspect = (...args) => captureMain(["inspect", "--root", outputRoot, ...args]);
+  const pair = ["--select", "ready", "--select", "conflict"];
+  const batch = await inspect(...pair, "--json");
+  assert.equal(batch.exitCode, 0);
+  assert.deepEqual(JSON.parse(batch.stdout).reviews, ["ready", "conflict"].map(id => inspectCase(id, {outputRoot})));
+  assert.equal((await inspect(...pair, "--require-ready")).exitCode, 1);
+  assert.equal((await inspect("--select", "ready", "--require-ready")).exitCode, 0);
+});
+
+test("inspect preserves readable neighbors and rejects invalid selections", async () => {
+  const root = tempRoot();
+  for (const runId of ["last", "first"]) await runDemo([], stubOptions(root, { runId }));
+  const inspect = (...args) => captureMain(["inspect", "--root", root, ...args]);
+  const selected = ["--select", "last", "--select", "missing", "--select", "first"];
+  const result = await inspect(...selected, "--json");
+  assert.equal(result.exitCode, 1);
+  const report = JSON.parse(result.stdout);
+  assert.equal(report.ok, false);
+  assert.deepEqual(report.unavailable, ["missing"]);
+  assert.deepEqual(report.reviews.map(row => row.run_id), ["last", "first"]);
+  const md = await inspect(...selected);
+  assert.equal(md.exitCode, 1);
+  assert.match(md.stdout, /last[\s\S]*first[\s\S]*Unavailable case: missing/);
+  for (const args of [["--select"], ["--select", "last", "first"], ["--select", "last", "--select", "last"],
+    ["--select", "first", "--bundle", "-"], ["first", "--require-ready", "--require-ready"],
+    Array.from({ length: 51 }, (_, i) => ["--select", "case" + i]).flat()]) {
+    assert.equal((await inspect(...args)).exitCode, 2);
   }
 });
 
@@ -4380,6 +4411,10 @@ test("inspect reads an exported file or pipe without needing the saved store", a
     assert.equal(pipe.status, 0);
     assert.equal(pipe.stdout, stored.stdout);
   }
+  const gated = await captureMain(["inspect", "--bundle", out, "--require-ready", "--json"]);
+  const ready = JSON.parse(gated.stdout).verification_readiness.state === "ready";
+  assert.equal(gated.exitCode, ready ? 0 : 1);
+  assert.equal(JSON.parse(gated.stdout).ok, ready);
   for (const extra of [["--root", root], ["local-case"], ["--bundle", out]]) {
     assert.equal((await captureMain(["inspect", "--bundle", out, ...extra])).exitCode, 2);
   }
