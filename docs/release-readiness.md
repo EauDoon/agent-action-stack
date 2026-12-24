@@ -11,7 +11,7 @@ Local checks may install dependencies and write caches or temporary files; see
 
 ## Release 2.10.0
 
-Version 2.10.0 (tag `v2.10.0`, created after the release pull request merges) is the first tag since `v0.3.0`. It carries versions 2.0.0 to 2.9.0, which were recorded in `CHANGELOG.md` and never tagged. The component pins are the three commits under "Source and dependency gates" below. Cases saved under the 0.3.0 pins still replay: `fixtures/v0.3.0-pins-disputed-review.json` holds one. The pull request records the checks run on the exact candidate.
+Version 2.10.0 (tag `v2.10.0`, created after the release pull request merges) is the first tag since `v0.3.0`. It carries versions 2.0.0 to 2.9.0, which were recorded in `CHANGELOG.md` and never tagged. The component pins are Constitutional Agent Testbench 0.6.0 (`f2085be3ef06a13d2cf12ec53030ed8f501fb6f6`), Consequence Rail 0.4.0 (`9860349211982b65b829e1b0a81b7009326f8dd5`) and MandateBound 2.1.0 (`af6cbbdb77739fbb382bb36288084060b32ae348`). Cases saved under the 0.3.0 pins still replay: `fixtures/v0.3.0-pins-disputed-review.json` holds one. The pull request records the checks run on the exact candidate.
 
 ## Operator desk candidate, 2.9.0
 
