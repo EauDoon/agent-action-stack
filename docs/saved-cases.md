@@ -95,3 +95,12 @@ aas compare --pair-page 25 --against-root restored --require-identical --json
 Any difference in the compared fields or recorded components exits 1. Continue with the returned cursor. This compares saved summaries only. Use `verify` separately for the underlying evidence.
 
 The [operator desk guide](operator-desk.md) covers the remaining options, and assigning, reviewing and transferring a case between people.
+
+## Find recurring policy failures
+
+```sh
+aas insights --failed-rules --limit 50 --json
+aas cases --policy-id demo --failed-rule items --limit 50
+```
+
+The first command ranks each policy and rule by the number of affected runs. Repeated failures within one run count once. The second finds matching cases by exact, case-sensitive ID. Both inspect the same bounded page of saved artifacts. Keep the cursor and page options aligned when you switch commands. Missing or incomplete rule results are listed separately. No policy runs again.

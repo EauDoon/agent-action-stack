@@ -112,6 +112,26 @@ function rateLimit(measure, value, flag) {
   return {measure, limit_percent: Number(value)};
 }
 
+function ruleFailures(page) {
+  const groups = new Map(), unavailable = [...page.unavailable];
+  for (const row of page.cases) {
+    if (row.failed_rule_ids === null) {
+      unavailable.push(row.run_id);
+      continue;
+    }
+    const policy_id = typeof row.policy_id === 'string' ? row.policy_id : null;
+    for (const rule_id of row.failed_rule_ids) {
+      const key = JSON.stringify([policy_id, rule_id]);
+      if (!groups.has(key)) groups.set(key, {policy_id, rule_id, count: 0, run_ids: []});
+      const group = groups.get(key);
+      group.count++;
+      group.run_ids.push(row.run_id);
+    }
+  }
+  return {measured: page.scanned - unavailable.length, unavailable,
+    groups: [...groups.values()].sort((a, b) => b.count - a.count)};
+}
+
 export function runInsights(args, outputRoot) {
   const opt={}, seen=new Set();
   let clean=false;
@@ -123,6 +143,7 @@ export function runInsights(args, outputRoot) {
     const k=args[i];
     if(seen.has(k) && !['--max-rate', '--max-increase', '--select'].includes(k))throw new UsageError('Repeated insights option');
     seen.add(k);
+    if(k==='--failed-rules') { opt.includeRules = true; continue; }
     if(k==='--json' || k==='--by-domain' || k==='--action-outcomes' || k==='--require-consistent-actions') continue;
     if (k === '--compare-days' || k === '--compare-periods') {
       if (dates) throw new UsageError('Choose one UTC comparison.');
@@ -178,7 +199,7 @@ export function runInsights(args, outputRoot) {
       continue;
     }
     if(k==='--require-readable'){clean=true;continue;}
-    if(!['--before','--limit','--pages'].includes(k) || i+1===args.length) throw new UsageError('Usage: aas insights [--select id ...] [--rate-policy ID] [--before id] [--limit 1..50] [--pages 1..10] [--compare-days earlier later | --compare-periods start end start end] [--rate-revision component sha] [--max-rate measure percent] [--max-increase measure points] [--min-sample N] [--action-outcomes] [--require-consistent-actions] [--by-domain] [--by-revision component] [--require-readable] [--json]');
+    if(!['--before','--limit','--pages'].includes(k) || i+1===args.length) throw new UsageError('Usage: aas insights [--select id ...] [--rate-policy ID] [--before id] [--limit 1..50] [--pages 1..10] [--compare-days earlier later | --compare-periods start end start end] [--rate-revision component sha] [--max-rate measure percent] [--max-increase measure points] [--min-sample N] [--action-outcomes] [--failed-rules] [--require-consistent-actions] [--by-domain] [--by-revision component] [--require-readable] [--json]');
     const v=args[++i];
     if(k==='--before'){ if(!isValidRunId(v)||v.length>255)throw new UsageError('Invalid cursor'); opt.before=v;}
     if(k==='--limit'){ if(!/^[1-9]\d?$/.test(v)||Number(v)>50)throw new UsageError('Invalid limit'); opt.limit=Number(v);}
@@ -197,6 +218,7 @@ export function runInsights(args, outputRoot) {
   const page=listCasePage({outputRoot,...opt}, pages);
   const requireActions = seen.has('--require-consistent-actions');
   const report=analyzePage(page, {includeActions:requireActions || seen.has('--action-outcomes')});
+  if (opt.includeRules) report.failed_rules = ruleFailures(page);
   if (opt.selected) {
     report.selected = opt.selected;
     report.limitations = 'Only the selected saved cases. Unreadable IDs do not contribute to rates.';
@@ -313,6 +335,12 @@ export function runInsights(args, outputRoot) {
     console.log('Recorded component revision counts: '+JSON.stringify(report.recorded_component_revision_counts));
     console.log('Repeated action ID groups: '+JSON.stringify(report.repeated_action_id_groups));
     if (requireActions) console.log('Consistent actions: ' + (report.consistent_actions ? 'yes' : 'no'));
+    if (report.failed_rules) {
+      const {measured, unavailable, groups} = report.failed_rules;
+      console.log('Cases with rule results: ' + measured + '/' + page.scanned);
+      console.log('Rule results unavailable: ' + JSON.stringify(unavailable));
+      for (const group of groups) console.log('Failed rule: ' + JSON.stringify(group));
+    }
     if (report.action_summary) console.log('Distinct action IDs: '+JSON.stringify(report.action_summary));
     for (const group of report.action_outcomes ?? []) {
       console.log('Action from '+group.reference+' ('+group.status+'): '+JSON.stringify(group.outcomes)+' unknown='+JSON.stringify(group.unknown));
