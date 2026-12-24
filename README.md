@@ -85,12 +85,11 @@ bundle: .out/runs/<run-id>
 ## Hand off the evidence
 
 ```sh
-aas latest
-aas export RUN_ID --out case.json
+aas export --latest --out case.json
 aas replay case.json
 ```
 
-`latest` prints the run ID to use in place of `RUN_ID`. `replay` checks the saved evidence again and never repeats the action. To replay on another computer, bootstrap there while online and confirm with `aas doctor --for replay`. The **Check a file** tab of the workbench does the same check.
+Use `aas export RUN_ID` for a specific case. `--latest` follows the saved pointer and stops if the case is missing. Browse older runs with `aas runs --limit 10`. `replay` checks the saved evidence again and never repeats the action. To replay on another computer, bootstrap there while online and confirm with `aas doctor --for replay`. The **Check a file** tab of the workbench does the same check.
 
 - [Check, compare and measure saved cases](docs/saved-cases.md) covers batches, rate limits and restored stores.
 - The [operator desk](docs/operator-desk.md) covers assigning a reviewer, tracing corrections and transferring a case.

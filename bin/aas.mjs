@@ -342,13 +342,14 @@ export function helpText() {
 Usage:
   aas demo [--response pass|fail] [--response-file <path>] [--policy-file <path>] [--require-pass] [--fault <name>] [--dispute] [--prove simulate|rail] [--domain refund|inventory] [--json]
   aas export <run-id> [--root output-dir] [--out <path>] [--overwrite] [--json]
+  aas export --latest [--root output-dir] [--out <path>] [--overwrite] [--json]
   aas replay <bundle-file|-> [--json]
   aas latest [--root output-dir] [--json]
   aas verify <run-id> [--root output-dir] [--json]
   aas verify --all [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--require-verified] [--json]
   aas verify --select run-id [--select run-id ...] [--root output-dir] [--require-verified] [--json]
   aas inspect <run-id> [--root output-dir] [--json|--markdown]
-  aas runs [--root output-dir] [--json]
+  aas runs [--root output-dir] [--limit 1..50] [--before run-id] [--json]
   aas insights [--root output-dir] [--select run-id ...] [--rate-policy ID] [--max-increase measure points] [--min-sample N] [--before run-id] [--limit 1..50] [--pages 1..10] [--compare-days earlier later | --compare-periods start end start end] [--rate-revision component sha] [--max-rate measure percent [--rate-domain refund|inventory|unknown]] [--action-outcomes] [--require-consistent-actions] [--by-domain] [--by-revision component] [--require-readable] [--json]
   aas desk help
   aas cases [--root output-dir] [--before run-id] [--limit 1..50] [--pages 1..10] [--select run-id ...] [--policy-id ID] [--domain refund|inventory|unknown] [--outcome settled|compensated|disputed|none] [--day YYYY-MM-DD|undated | --between-days start end] [--attention reason] [--revision component sha|missing|invalid|conflicting] [--measure name] [--sample counted|eligible|excluded] [--unreadable-stage any|decide|act|prove] [--same-action-as run-id] [--search text] [--json]
@@ -400,6 +401,7 @@ Options:
   --domain refund|inventory  Synthetic action domain (default: refund)
   --root output-dir        Saved-case storage for latest, verify, inspect, runs, cases,
                            insights, compare, export, and prune (default: .out)
+  --latest                 export: use the saved latest pointer instead of typing a run id
   --out <path>             Write an export to this file (refuses to replace; see --overwrite)
   --overwrite              Allow --out to replace an existing file
   --by-revision component  insights: group rates by the recorded revision of
@@ -427,8 +429,8 @@ Options:
                            name the verifier revisions (exit 1 on a conflicting,
                            unsupported, unreadable, or failed case; unavailable
                            cases are reported only)
-  --before run-id          Start a cases or verify --all page older than this run id
-  --limit 1..50            Page size for cases and verify --all (default: 25)
+  --before run-id          Start a runs, cases or verify --all page older than this run id
+  --limit 1..50            Page size for runs, cases and verify --all (default page: 25)
   --outcome settled|compensated|disputed|none
                            Filter a cases page by saved act outcome
   --day YYYY-MM-DD|undated Filter cases by the UTC day used in insights
@@ -1522,8 +1524,11 @@ function listRunIds(outputRoot, limit = Number.MAX_SAFE_INTEGER) {
  * fail closed on them when addressed directly.
  */
 export function listRuns({ outputRoot = DEFAULT_PATHS.outputRoot, limit = Number.MAX_SAFE_INTEGER } = {}) {
+  return readRunRows(outputRoot, listRunIds(outputRoot, limit));
+}
+
+function readRunRows(outputRoot, candidates) {
   const dir = runsDirectory(outputRoot);
-  const candidates = listRunIds(outputRoot, limit);
   const runs = [];
   for (const name of candidates) {
     let manifest;
@@ -2450,19 +2455,50 @@ async function readReplayInput(source, { stdin = process.stdin } = {}) {
 }
 
 function runRunsCommand(args, { asJson, outputRoot = DEFAULT_PATHS.outputRoot } = {}) {
-  if (args.some((token) => token !== "--json")) {
-    throw new UsageError(`Unsupported runs option (expected [--json])`);
+  let limit, before;
+  for (let i = 0; i < args.length; i++) {
+    const flag = args[i];
+    if (flag === "--json") continue;
+    if (flag === "--limit" && limit === undefined) {
+      const value = args[++i];
+      if (!/^(?:[1-9]|[1-4][0-9]|50)$/.test(value)) throw new UsageError("--limit must be an integer from 1 to 50.");
+      limit = Number(value);
+    } else if (flag === "--before" && before === undefined) {
+      before = args[++i];
+      if (!isValidRunId(before) || before.length > 255) throw new UsageError("Invalid --before run id.");
+    } else {
+      throw new UsageError("Unsupported or duplicate runs option. See aas help runs.");
+    }
   }
-  const runs = listRuns({ outputRoot });
-  if (asJson) {
-    process.stdout.write(`${JSON.stringify({ ok: true, runs }, null, 2)}\n`);
-  } else if (runs.length === 0) {
-    process.stdout.write("no runs yet\n");
+
+  let runs, page;
+  if (limit === undefined && before === undefined) {
+    runs = listRuns({ outputRoot });
   } else {
+    // Page by directory names, so even a completely unreadable page advances.
+    const size = limit ?? 25;
+    const ids = listRunIds(outputRoot).filter(id => before === undefined || id < before);
+    const scanned = ids.slice(0, size);
+    runs = readRunRows(outputRoot, scanned);
+    const readable = new Set(runs.map(run => run.run_id));
+    page = {
+      scanned: scanned.length,
+      unavailable: scanned.filter(id => !readable.has(id)),
+      next_cursor: ids.length > size ? scanned.at(-1) : null,
+    };
+  }
+  if (asJson) {
+    process.stdout.write(`${JSON.stringify({ ok: true, runs, ...page }, null, 2)}\n`);
+  } else {
+    if (!runs.length) process.stdout.write(page ? "no readable runs on this page\n" : "no runs yet\n");
     for (const run of runs) {
       process.stdout.write(
         `${run.run_id} exit=${run.exit_code ?? "?"} decide=${run.stages.decide} act=${run.stages.act} prove=${run.stages.prove}\n`,
       );
+    }
+    if (page) {
+      for (const id of page.unavailable) process.stdout.write(`unavailable: ${id}\n`);
+      if (page.next_cursor) process.stdout.write(`Continue with --before ${page.next_cursor} --limit ${limit ?? 25}\n`);
     }
   }
   process.exitCode = 0;
@@ -2724,9 +2760,13 @@ function runExportCommand(args, { asJson, outputRoot = DEFAULT_PATHS.outputRoot 
   let runId = null;
   let out = null;
   let overwrite = false;
+  let latest = false;
   for (let index = 0; index < args.length; index += 1) {
     const token = args[index];
-    if (token === "--overwrite") {
+    if (token === "--latest") {
+      if (latest) throw new UsageError("Duplicate export option: --latest");
+      latest = true;
+    } else if (token === "--overwrite") {
       if (overwrite) throw new UsageError("Duplicate export option: --overwrite");
       overwrite = true;
     } else if (token === "--json") {
@@ -2747,10 +2787,15 @@ function runExportCommand(args, { asJson, outputRoot = DEFAULT_PATHS.outputRoot 
       runId = token;
     }
   }
-  if (runId === null) throw new UsageError("Usage: aas export <run-id> [--root output-dir] [--out <path>] [--overwrite] [--json]");
+  if (latest && runId !== null) throw new UsageError("Choose a run id or --latest.");
+  if (!latest && runId === null) throw new UsageError("Usage: aas export <run-id> [--root output-dir] [--out <path>] [--overwrite] [--json] (or use --latest instead of <run-id>)");
   if (overwrite && out === null) throw new UsageError("--overwrite requires --out");
   let bundle;
   try {
+    if (latest) {
+      runId = readLatestRunId(outputRoot);
+      if (runId === null) throw new Error("Latest case pointer is missing or invalid");
+    }
     bundle = exportRunBundle(runId, { outputRoot });
   } catch (error) {
     writeCliError(error, { asJson, usage: false });

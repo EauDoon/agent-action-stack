@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Export the latest saved case in one command with `aas export --latest` and browse run history with `aas runs --limit N --before ID`, including unreadable entries.
+
 ## [2.10.0] - 2026-12-23
 
 This is the first tagged release since 0.3.0. Versions 2.0.0 to 2.9.0 are recorded below and were never tagged. See [every change since 0.3.0](https://github.com/EauDoon/agent-action-stack/compare/v0.3.0...v2.10.0).
