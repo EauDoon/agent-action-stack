@@ -422,10 +422,16 @@ export function renderCaseMarkdown(review) {
 }
 
 export function parseInspectArgs(args) {
-  let runId=null, outputRoot=DEFAULT_PATHS.outputRoot, format=null, seenRoot=false;
+  let runId=null, outputRoot=DEFAULT_PATHS.outputRoot, format=null, seenRoot=false, bundle=null;
   for(let index=0;index<args.length;index++) {
     const token=args[index];
-    if(token==='--root') {
+    if(token==='--bundle') {
+      const source=args[++index];
+      if(bundle!==null || !source?.trim() || (source.startsWith('-') && source!=='-')) {
+        throw new UsageError('Use --bundle with one file or - for stdin.');
+      }
+      bundle=source;
+    } else if(token==='--root') {
       if (seenRoot || !args[index + 1]?.trim() || args[index + 1].startsWith("--")) throw new UsageError("inspect requires one output root path.");
       seenRoot=true;outputRoot=args[++index];
     } else if(token==='--json'||token==='--markdown') {
@@ -434,6 +440,10 @@ export function parseInspectArgs(args) {
     } else if(token.startsWith('-') || runId!==null || !isValidRunId(token) || token.length>200) {
       throw new UsageError('Usage: aas inspect <run-id> [--root output-dir] [--json|--markdown]');
     } else runId=token;
+  }
+  if(bundle!==null) {
+    if(runId!==null || seenRoot) throw new UsageError('Use --bundle without a run ID or --root.');
+    return {bundle,format:format??'markdown'};
   }
   if(runId===null) throw new UsageError('inspect requires a saved run ID.');
   return {runId,outputRoot,format:format??'markdown'};

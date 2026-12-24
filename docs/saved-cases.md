@@ -18,6 +18,18 @@ Use `aas export --latest --out case.json` to export the most recently saved case
 
 A page reads up to 50 manifests in descending run ID order. Repeat the same command with `--before RUN_ID` using `next_cursor` until it is null. A page may contain only unreadable entries. Their IDs appear under `unavailable` and count toward `scanned`. Without either paging option, `aas runs` keeps listing all readable runs.
 
+## Review files someone sent you
+
+If you received only JSON exports, work directly from those files. No case import or component installation is needed.
+
+```sh
+aas inspect --bundle candidate.json
+aas export --latest | aas inspect --bundle - --json
+aas compare --bundles reference.json candidate.json --require-same outcome --markdown
+```
+
+These commands read complete exports made by `aas export`. An inconsistent run ID or missing stage stops the review. The comparison applies the same summary fields and exit rules as a comparison by ID. Use `--require-present outcome` as well when both cases must record an outcome. Use `aas replay candidate.json` separately to check receipts with the pinned components.
+
 ## Verify a batch
 
 Verify up to 60 saved cases in one report:
