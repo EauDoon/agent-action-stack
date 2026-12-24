@@ -13,6 +13,16 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - Inspect an exported case from a file or pipe and compare two exports without access to the original run store.
 - Export the latest saved case in one command with `aas export --latest` and browse run history with `aas runs --limit N --before ID`, including unreadable entries.
 
+### Changed
+
+- Pin the current component releases: Testbench 2.12.0, Consequence Rail 2.2.0 and MandateBound 2.2.0. In an existing checkout, run `git pull` and then `npm run bootstrap:update`. Saved cases still replay.
+
+### Fixed
+
+- Accept a policy that uses types, ranges, lengths, conditions, comparisons between fields or a check on every list item. `aas demo --policy-file` refused each of these, and every policy drafted by the current Testbench, with `INVALID_POLICY`.
+
+- Remove the changelog links to tags that do not exist. Versions 2.0.0 to 2.9.0 were never tagged, so their links and the 2.10.0 link opened an error page.
+
 ## [2.10.0] - 2026-12-23
 
 This is the first tagged release since 0.3.0. Versions 2.0.0 to 2.9.0 are recorded below and were never tagged. See [every change since 0.3.0](https://github.com/EauDoon/agent-action-stack/compare/v0.3.0...v2.10.0).
@@ -599,17 +609,7 @@ Requires Node.js 20+ and Python 3.11+.
   bootstrap script that clones the three public components into `deps/`.
 
 [Unreleased]: https://github.com/EauDoon/agent-action-stack/compare/v2.10.0...HEAD
-[2.10.0]: https://github.com/EauDoon/agent-action-stack/compare/v2.9.0...v2.10.0
-[2.9.0]: https://github.com/EauDoon/agent-action-stack/compare/v2.8.0...v2.9.0
-[2.8.0]: https://github.com/EauDoon/agent-action-stack/compare/v2.7.0...v2.8.0
-[2.7.0]: https://github.com/EauDoon/agent-action-stack/compare/v2.6.0...v2.7.0
-[2.6.0]: https://github.com/EauDoon/agent-action-stack/compare/v2.5.0...v2.6.0
-[2.5.0]: https://github.com/EauDoon/agent-action-stack/compare/v2.4.0...v2.5.0
-[2.4.0]: https://github.com/EauDoon/agent-action-stack/compare/v2.3.0...v2.4.0
-[2.3.0]: https://github.com/EauDoon/agent-action-stack/compare/v2.2.0...v2.3.0
-[2.2.0]: https://github.com/EauDoon/agent-action-stack/compare/v2.1.0...v2.2.0
-[2.1.0]: https://github.com/EauDoon/agent-action-stack/compare/v2.0.0...v2.1.0
-[2.0.0]: https://github.com/EauDoon/agent-action-stack/compare/v0.3.0...v2.0.0
+[2.10.0]: https://github.com/EauDoon/agent-action-stack/compare/v0.3.0...v2.10.0
 [0.3.0]: https://github.com/EauDoon/agent-action-stack/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/EauDoon/agent-action-stack/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/EauDoon/agent-action-stack/releases/tag/v0.1.0

@@ -27,21 +27,44 @@ In the browser, run `npm run gui`, set **Response** to **my own JSON**, and past
 
 ## Write a policy
 
-A policy is one JSON object with three fields: `schema_version` (`"1.0"`), `policy_id`, and a list of `rules`. Every rule has a `rule_id`, a `kind` and a `path`.
+A policy is one JSON object with three fields: `schema_version`, `policy_id`, and a list of `rules`. Every rule has a `rule_id`, a `kind` and a `path`.
 
-| Kind | Extra field | Passes when the value at the path |
-| --- | --- | --- |
-| `required_field` | none | exists, even if it is null |
-| `equals` | `value` | equals `value` |
-| `one_of` | `values` | equals one of `values` |
-| `false` | none | is `false` |
-| `empty_list` | none | is an empty list |
+| Kind | Extra fields | Passes when the value at the path | `schema_version` |
+| --- | --- | --- | --- |
+| `required_field` | none | exists, even if it is null | `"1.0"` |
+| `equals` | `value` | equals `value` | `"1.0"` |
+| `one_of` | `values` | equals one of `values` | `"1.0"` |
+| `false` | none | is `false` | `"1.0"` |
+| `empty_list` | none | is an empty list | `"1.0"` |
+| `type` | `types` | has one of the listed JSON types | `"1.1"` |
+| `range` | `minimum`, `maximum` or both | is a number inside the bounds | `"1.1"` |
+| `length` | `minimum`, `maximum` or both | has a length inside the bounds | `"1.1"` |
+| `compare` | `op`, `other_path` | compares as declared with the value at `other_path` | `"1.2"` |
+| `each` | `item` | is a list in which every item passes `item` | `"1.2"` |
 
-A path uses dots to reach nested objects, such as `recipient.type`. It cannot reach inside a list. Number forms matter: `1` and `1.0` are different values.
+A version accepts all the kinds of the versions before it. In `"1.2"`, any rule can also have a `when` guard, so that it applies only to some responses.
 
-There are no numeric ranges, patterns or rules across fields. If your policy needs "amount below 100", have your own code put the answer in the response, for example `"amount_band": "low"`, and check that field.
+[refund-policy.json](../examples/policy-gate/refund-policy.json) uses `range`, `compare`, `each` and `when`. Its response asks for a refund above the order total and copies in an unknown recipient, so two rules refuse it:
 
-The [Testbench policy reference](https://github.com/EauDoon/constitutional-agent-testbench#policy-format) has the full format and its limits.
+```sh
+aas demo --response-file examples/policy-gate/refund-response.json \
+  --policy-file examples/policy-gate/refund-policy.json --require-pass
+```
+
+```text
+decide_failed_rules: at-most-order-total, known-recipients
+```
+
+A path uses dots to reach nested objects, such as `recipient.type`. It cannot reach inside a list, except through `each`. Number forms matter to `equals` and `one_of`: `1` and `1.0` are different values. There are no text patterns.
+
+If you have responses that you already accept, the Testbench can draft the first policy. From the checkout on Linux or macOS, with your responses in a JSON array:
+
+```sh
+PYTHONPATH=deps/constitutional-agent-testbench/src \
+  python3 -m constitutional_agent_testbench draft-policy accepted.json --output policy.json
+```
+
+The [Testbench policy format](https://github.com/EauDoon/constitutional-agent-testbench/blob/main/docs/POLICY.md) has every field and limit.
 
 ## Read the result
 

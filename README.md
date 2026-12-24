@@ -42,7 +42,7 @@ This refunds twice on purpose. Look for `act_outcome: compensated` and `flow: de
 aas demo --response-file response.json --policy-file policy.json --require-pass
 ```
 
-The command exits 1 when the policy refuses the response, and names the rules that failed. That makes it usable as a check in a script or in CI. [Gate your own agent's response](docs/policy-gate.md) has a working example and the five kinds of rule.
+The command exits 1 when the policy refuses the response, and names the rules that failed. That makes it usable as a check in a script or in CI. [Gate your own agent's response](docs/policy-gate.md) has working examples and every kind of rule.
 
 Your files gate the run. The action after them is always synthetic, so nothing in your response is ever performed.
 

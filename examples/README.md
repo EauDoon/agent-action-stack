@@ -26,8 +26,9 @@ why CI invokes the script the same way.
 
 ## policy-gate
 
-A response and a policy to gate it with `aas demo --response-file` and
-`--policy-file`. See [docs/policy-gate.md](../docs/policy-gate.md).
+Two responses, each with a policy to gate it with `aas demo --response-file` and
+`--policy-file`. The refund pair uses ranges, conditions, a comparison between two
+fields and a check on every list item. See [docs/policy-gate.md](../docs/policy-gate.md).
 
 ## review-handoff.mjs
 

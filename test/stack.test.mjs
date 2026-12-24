@@ -66,7 +66,7 @@ const PROVENANCE = [
   {
     name: "constitutional-agent-testbench",
     repository: "https://github.com/EauDoon/constitutional-agent-testbench.git",
-    commit: "f2085be3ef06a13d2cf12ec53030ed8f501fb6f6",
+    commit: "f4f4aabc81796f7a2fef7914f119abbc8b5dc8a8",
     origin: "https://github.com/EauDoon/constitutional-agent-testbench.git",
     detached: true,
     clean: true,
@@ -75,7 +75,7 @@ const PROVENANCE = [
   {
     name: "consequence-rail",
     repository: "https://github.com/EauDoon/consequence-rail.git",
-    commit: "9860349211982b65b829e1b0a81b7009326f8dd5",
+    commit: "a8005ea77f493701a18ad2bf4e966382819eccea",
     origin: "https://github.com/EauDoon/consequence-rail.git",
     detached: true,
     clean: true,
@@ -84,7 +84,7 @@ const PROVENANCE = [
   {
     name: "mandatebound",
     repository: "https://github.com/EauDoon/mandatebound.git",
-    commit: "af6cbbdb77739fbb382bb36288084060b32ae348",
+    commit: "38e4ca5bc3f511daed93aa662ff012a6271e1ec2",
     origin: "https://github.com/EauDoon/mandatebound.git",
     detached: true,
     clean: true,
@@ -2954,6 +2954,18 @@ test("version check accepts the live repository and a well-formed release", () =
   assert.deepEqual(checkReleaseConsistency(releaseFixture({ version: "0.3.0", changelog: RELEASED_CHANGELOG, tag: "v0.3.0" })), []);
 });
 
+test("version check links a release to the previous tag, not to a version that was never tagged", () => {
+  const link = (version, target) => `[${version}]: https://github.com/EauDoon/agent-action-stack/${target}`;
+  const changelog = (...links) => ["## [Unreleased]", "", "## [2.10.0] - 2026-12-23", "", "### Fixed", "- a", "",
+    "## [2.9.0] - 2026-12-22", "", "### Fixed", "- b", "", "## [0.3.0] - 2026-10-09", "", "### Fixed", "- c", "",
+    link("Unreleased", "compare/v2.10.0...HEAD"), ...links, link("0.3.0", "releases/tag/v0.3.0"), ""].join("\n");
+  const check = (...links) => checkReleaseConsistency(releaseFixture({ version: "2.10.0", changelog: changelog(...links) }));
+  assert.deepEqual(check(link("2.10.0", "compare/v0.3.0...v2.10.0")), []);
+  assert.match(check(link("2.10.0", "compare/v2.9.0...v2.10.0")).join(), /\[2\.10\.0\] should be .*\/compare\/v0\.3\.0\.\.\.v2\.10\.0/);
+  assert.match(check(link("2.10.0", "compare/v0.3.0...v2.10.0"), link("2.9.0", "compare/v0.3.0...v2.9.0")).join(),
+    /\[2\.9\.0\] must have no link; v2\.9\.0 was never tagged/);
+});
+
 test("version check flags lock, changelog, pin, and tag drift", () => {
   const flagged = (inputs, pattern) => {
     const problems = checkReleaseConsistency(inputs);
@@ -4255,7 +4267,7 @@ test("doctor names a remedy for every blocker", () => {
   assert.deepEqual(doctorCheck(missing, "dependency:consequence-rail"), { name: "dependency:consequence-rail", status: "blocked", detail: "deps/consequence-rail is missing", remedy: "npm run bootstrap" });
   const stale = run({ mandatebound: { commit: "1".repeat(40) } });
   assert.equal(doctorCheck(stale, "dependency:mandatebound").remedy, "npm run bootstrap:update");
-  assert.match(doctorCheck(stale, "dependency:mandatebound").detail, /is at 1111111 but the lock pins af6cbbd/);
+  assert.match(doctorCheck(stale, "dependency:mandatebound").detail, /is at 1111111 but the lock pins 38e4ca5/);
   for (const [override, detail] of [[{ clean: false }, /local changes/], [{ origin: "https://github.com/example/fork.git" }, /not the locked repository/], [{ detached: false }, /on a branch/]]) {
     const result = run({ "consequence-rail": override });
     assert.equal(doctorCheck(result, "dependency:consequence-rail").status, "blocked");
@@ -4298,7 +4310,7 @@ test("replay readiness needs the verifier entrypoints, and a revision that diffe
   const warned = runDoctor({ mode: "replay", depsDir: moved.deps, lockPath: LOCK, command: moved.command, nodeVersion: "22.12.0" });
   assert.equal(warned.ok, true);
   assert.equal(doctorCheck(warned, "verifier-revision:consequence-rail").status, "warning");
-  assert.match(doctorCheck(warned, "verifier-revision:consequence-rail").detail, /differs from the lock's 9860349211982b65b829e1b0a81b7009326f8dd5; cases recorded under other pins still replay/);
+  assert.match(doctorCheck(warned, "verifier-revision:consequence-rail").detail, /differs from the lock's a8005ea77f493701a18ad2bf4e966382819eccea; cases recorded under other pins still replay/);
   assert.equal(doctorCheck(warned, "verifier-revision:consequence-rail").remedy, "npm run bootstrap:update");
 
   // An offline copy: entrypoints only, no Git metadata, no lock.

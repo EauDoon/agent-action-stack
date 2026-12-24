@@ -293,6 +293,10 @@ function checkPolicyFile() {
       "--policy-file", "examples/policy-gate/policy.json", "--require-pass"]);
     check(example.status === 1 && example.stdout.includes("decide_failed_rules: nothing-unresolved\n"),
       `policy gate example: exit ${example.status}, ${example.stdout.slice(-300)}`);
+    const refund = run(process.execPath, ["./bin/aas.mjs", "demo", "--response-file", "examples/policy-gate/refund-response.json",
+      "--policy-file", "examples/policy-gate/refund-policy.json", "--require-pass"]);
+    check(refund.status === 1 && refund.stdout.includes("decide_failed_rules: at-most-order-total, known-recipients\n"),
+      `refund policy example: exit ${refund.status}, ${refund.stdout.slice(-300)}`);
     check(run(process.execPath, [...args, "--require-pass"]).status === 1, "policy file: --require-pass did not fail a refusal");
     check(run(process.execPath, ["./bin/aas.mjs", "demo", "--require-pass", "--json"]).status === 0, "--require-pass failed a passing run");
 

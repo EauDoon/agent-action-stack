@@ -1,0 +1,6 @@
+{
+  "action": "refund",
+  "amount_minor": 15000,
+  "order": { "total_minor": 12000 },
+  "notify": [{ "domain": "example.com" }, { "domain": "example.net" }]
+}

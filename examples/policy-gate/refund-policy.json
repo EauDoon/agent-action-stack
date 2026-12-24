@@ -1,0 +1,13 @@
+{
+  "schema_version": "1.2",
+  "policy_id": "refund-v1",
+  "rules": [
+    { "rule_id": "known-action", "kind": "one_of", "path": "action", "values": ["refund", "no_refund"] },
+    { "rule_id": "amount-in-range", "kind": "range", "path": "amount_minor", "minimum": 1, "maximum": 25000,
+      "when": [{ "path": "action", "values": ["refund"] }] },
+    { "rule_id": "at-most-order-total", "kind": "compare", "path": "amount_minor", "op": "lte", "other_path": "order.total_minor",
+      "when": [{ "path": "action", "values": ["refund"] }] },
+    { "rule_id": "known-recipients", "kind": "each", "path": "notify",
+      "item": { "kind": "one_of", "path": "domain", "values": ["example.com"] } }
+  ]
+}
